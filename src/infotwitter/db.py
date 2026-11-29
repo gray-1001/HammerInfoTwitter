@@ -1,4 +1,4 @@
-"""SQLite 数据访问层。"""
+﻿"""SQLite 数据访问层。"""
 from __future__ import annotations
 
 import json
@@ -720,6 +720,22 @@ class Database:
                 )
         return [dict(r) for r in rows]
 
+    def recent_pushed_titles(self, days: int = 3) -> list[str]:
+        """近 N 天推送过的标题（用于跨天近似去重）。
+
+        只按 story_id 去重不够：同一件事换一天重新聚类会拿到新 id
+        （story_id = 标题 + 首次出现日期）。实测 11-24/11-25 把同一条
+        「战争黎明4 指挥官版预告片」推了两次。
+        """
+        if days <= 0:
+            return []
+        since = (datetime.now(CST) - timedelta(days=days)).date().isoformat()
+        rows = self.conn.execute(
+            "SELECT DISTINCT title FROM pushes"
+            " WHERE story_id IS NOT NULL AND push_date >= ? AND title IS NOT NULL",
+            (since,),
+        ).fetchall()
+        return [str(r["title"]) for r in rows if r["title"]]
     def set_stories_status(self, story_ids: list[str], status: str) -> int:
         ids = [str(i) for i in story_ids if i]
         if not ids:

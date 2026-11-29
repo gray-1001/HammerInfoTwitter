@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """抓海外零售站的全量商品目录（标题 + 价格），落进 overseas_catalog。
 
 为什么不是逐个商品搜索：Element Games 的**子分类页**一页就是 40–100 个商品带价格，
@@ -146,6 +146,7 @@ def main() -> int:
             subcats = subcats[:args.limit_pages]
 
         # 2) 逐个分类页抽商品
+        pages_failed = 0
         for i, url in enumerate(subcats, 1):
             path = urlparse(url).path.strip("/")
             try:
@@ -155,6 +156,7 @@ def main() -> int:
                 page.wait_for_timeout(2000)
                 items = page.evaluate(EXTRACT_JS) or []
             except Exception as exc:  # noqa: BLE001
+                pages_failed += 1
                 print(f"  [{i}/{len(subcats)}] 失败 {path}: {type(exc).__name__}")
                 continue
             pages_done += 1
@@ -180,18 +182,33 @@ def main() -> int:
     total = db.conn.execute("SELECT COUNT(*) c FROM overseas_catalog").fetchone()["c"]
     priced = db.conn.execute(
         "SELECT COUNT(*) c FROM overseas_catalog WHERE price IS NOT NULL").fetchone()["c"]
+    tried = pages_done + pages_failed
+    fail_ratio = (pages_failed / tried) if tried else 0.0
     print(f"\n本次处理 {pages_done} 个分类页，写入/更新 {saved} 条")
+    print(f"失败页 {pages_failed}/{tried}（{100*fail_ratio:.0f}%）")
     print(f"目录累计 {total} 条，其中有价格 {priced} 条")
+    # 失败率阈值：站点限流时逐页 try/except 会一路吞掉，
+    # 11-23 那次 841 页失败 543 页（65%）却仍返回 0，被下游当成"抓取成功"。
+    # 这里把「不完整」显式化：>20% 就标记失败，让周更编排与告警能看见。
+    status = "ok"
+    if tried and fail_ratio > 0.2:
+        status = "failed"
+        print(f"⚠ 失败率 {100*fail_ratio:.0f}% 超过 20%，本轮抓取不完整")
     if not args.dry_run:
+        import json as _json
+
         db.conn.execute(
             "INSERT INTO price_runs (week, started_at, finished_at, stats, status)"
             " VALUES (?,?,?,?,?)",
             (_iso_week(), started, now_iso(),
-             f'{{"crawl_catalog": {{"pages": {pages_done}, "saved": {saved}}}}}', "ok"),
+             _json.dumps({"crawl_catalog": {
+                 "pages": pages_done, "failed_pages": pages_failed,
+                 "fail_ratio": round(fail_ratio, 3), "saved": saved}},
+                 ensure_ascii=False), status),
         )
         db.conn.commit()
     db.close()
-    return 0
+    return 2 if status == "failed" else 0
 
 
 if __name__ == "__main__":

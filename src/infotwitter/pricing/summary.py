@@ -38,12 +38,14 @@ def build_summary(
     line: str | None = None,
     status: str | None = None,
     rotate_seed: int = 0,
+    exclude_ids: set[str] | None = None,
+    exclude_categories: tuple[str, ...] = (),
 ) -> list[dict[str, Any]]:
     """生成价格摘要：海外价 / 国内官店价 / 国内价 / 最低价及平台。
 
     rotate_seed 用于每日轮换：所有商品的 updated_at 往往是同一天，只按它排序
-    会让槽 5 每天输出同一批商品。带上有信号的商品仍然排在最前，
-    其余同样"只有官店价"的商品按种子轮换（价格模块有效性）。
+    会让槽 5 每天输出同一批商品。
+    exclude_ids 用于排除「最近几天已经展示过」的商品，保证每天换一批。
     """
     rates = get_rates(cfg)
     sql = (
@@ -59,15 +61,28 @@ def build_summary(
     if status:
         conds.append("p.status=?")
         params.append(status)
+    # 近几天已经上过榜的商品排除掉，否则槽 5 每天都是同样的几个
+    if exclude_ids:
+        marks = ",".join("?" * len(exclude_ids))
+        conds.append(f"p.id NOT IN ({marks})")
+        params.extend(sorted(exclude_ids))
+    # 品类排除：用户明确不需要涂料价格（国内是 6 支装、海外是单支，口径也不同）
+    if exclude_categories:
+        marks = ",".join("?" * len(exclude_categories))
+        conds.append(f"p.category NOT IN ({marks})")
+        params.extend(exclude_categories)
     if conds:
         sql += " WHERE " + " AND ".join(conds)
-    # 先按"信息量"排（有海外价 / 有街价），同档内按种子轮换，最后才是 id。
+    # 排序：先按「有没有海外价」，同档内按种子轮换，最后才是 id。
+    #
+    # 注意不要把 `street_count>0` 放进 ORDER BY：全库只有 3-4 个商品有街价，
+    # 放进去等于把它们永久钉在前两位（实测 8 天推送里 01-08/01-11 天天出现）。
+    # 街价的价值改为在 build_slot5_rows 里「提升一条到首位」来体现。
     #
     # 轮换必须让种子**改变排序步长**，不能只是加一个常数：
     # 原来写 `rowid * C + seed`，种子每天 +1 等于给所有键同时 +1，
     # 取模后只是循环移位，顺序完全不变（实测连续 7 天 top5 一模一样）。
-    # 现在把种子乘进步长，等价于每天换一个「跳跃间隔」，顺序才会真变。
-    sql += (" ORDER BY (uk_count > 0) DESC, (street_count > 0) DESC, "
+    sql += (" ORDER BY (uk_count > 0) DESC, "
             "(ABS(p.rowid * (2654435761 + ? * 7919)) % 100003), p.updated_at DESC, p.id LIMIT ?")
     params.append(int(rotate_seed or 0))
     params.append(limit)
@@ -189,25 +204,32 @@ def render_summary(rows: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
-def price_movements(conn: Any, days: int = 7) -> dict[tuple[str, str], float]:
-    """§9.2 差分：窗口内「最新观测 vs 最早观测」的涨跌幅（%）。
+def price_movements(conn: Any, days: int = 7,
+                    lookback_days: int = 90) -> dict[tuple[str, str], float]:
+    """§9.2 差分：「最新观测 vs 上一次观测」的涨跌幅（%）。
 
     返回 {(product_id, channel): pct}，只保留有实际变化的。
 
-    两个口径修正（P-02 / P-07）：
+    口径（2026-11-29 修正）：
+      - `days` 只用来判断「最新一次观测是否还算新鲜」，不作为基线的下限。
+        价格是每周采一次的，原来要求「窗口内 ≥2 个观测点」，结果 7 天窗口里
+        通常只有 1 个点，涨跌永远是空（实测连跑 8 天，槽 5 从没显示过涨跌）。
+        现在改成：最新一次要在 `days` 天内，基线取上一次观测（远期可达 `lookback_days`）。
       - confidence=low 的观测不参与：它会凭空造出 -50% 这种假涨跌；
       - 同一渠道下若有多个平台（淘宝/闲鱼多家卖家），同日价格不可比，
         整条渠道跳过——只对「单一平台」的渠道算涨跌（官店、海外零售）。
     """
     import datetime as _dt
 
-    since = (_dt.date.today() - _dt.timedelta(days=max(1, days))).isoformat()
+    today = _dt.date.today()
+    since = (today - _dt.timedelta(days=max(1, days))).isoformat()
+    lookback = (today - _dt.timedelta(days=max(days, lookback_days))).isoformat()
     rows = conn.execute(
         "SELECT product_id, channel, platform, observed_at, price_cny FROM price_points "
         "WHERE observed_at >= ? AND price_cny IS NOT NULL "
         "AND COALESCE(confidence, 'medium') <> 'low' "
         "ORDER BY product_id, channel, platform, observed_at",
-        (since,),
+        (lookback,),
     ).fetchall()
 
     series: dict[tuple[str, str, str], list[tuple[str, float]]] = {}
@@ -216,22 +238,26 @@ def price_movements(conn: Any, days: int = 7) -> dict[tuple[str, str], float]:
         series.setdefault(key, []).append((str(r["observed_at"])[:10], float(r["price_cny"])))
 
     platforms: dict[tuple[str, str], set[str]] = {}
-    first: dict[tuple[str, str], float] = {}
-    last: dict[tuple[str, str], float] = {}
+    baseline: dict[tuple[str, str], float] = {}
+    latest: dict[tuple[str, str], tuple[str, float]] = {}
     for (pid, channel, platform), values in series.items():
         platforms.setdefault((pid, channel), set()).add(platform or "")
-        ordered = [v for _, v in sorted(values, key=lambda x: x[0])]
+        ordered = sorted(values, key=lambda x: x[0])
         if len(ordered) < 2:
             continue
-        first[(pid, channel)] = ordered[0]
-        last[(pid, channel)] = ordered[-1]
+        latest_date, latest_price = ordered[-1]
+        if latest_date < since:
+            # 最新一次观测太旧，不算「最近的涨跌」
+            continue
+        baseline[(pid, channel)] = ordered[-2][1]
+        latest[(pid, channel)] = (latest_date, latest_price)
 
     moves: dict[tuple[str, str], float] = {}
-    for key, start in first.items():
+    for key, start in baseline.items():
         if len(platforms.get(key, ())) > 1:
             # 多卖家渠道：不同卖家的报价不是时间序列
             continue
-        end = last[key]
+        end = latest[key][1]
         if start and end and abs(end - start) >= 0.01:
             moves[key] = round((end - start) / start * 100, 1)
     return moves
@@ -260,6 +286,38 @@ def price_coverage(conn: Any) -> dict[str, Any]:
     }
 
 
+# 槽 5 不展示的品类：涂料（用户明确不需要；国内 6 支装 vs 海外单支，口径也不同）
+NO_PRICE_CATEGORIES: tuple[str, ...] = ("paint",)
+
+
+def _recent_price_ids(conn: Any, days: int = 3) -> set[str]:
+    """近 N 天槽 5 展示过的商品 id。
+
+    从 pushes 的 slot=5 行读 sku_ids（台账里存的就是当天的商品列表）。
+    读不到（表不存在/JSON 坏了）就返回空集，退化成纯轮换。
+    """
+    import datetime as _dt
+    import json as _json
+
+    since = (_dt.date.today() - _dt.timedelta(days=max(1, days))).isoformat()
+    out: set[str] = set()
+    try:
+        rows = conn.execute(
+            "SELECT sku_ids FROM pushes WHERE slot=5 AND push_date >= ?", (since,)
+        ).fetchall()
+    except Exception:  # noqa: BLE001
+        return out
+    for r in rows:
+        raw = r["sku_ids"] if isinstance(r, dict) or hasattr(r, "keys") else r[0]
+        try:
+            values = _json.loads(raw or "[]")
+        except (TypeError, _json.JSONDecodeError):
+            continue
+        if isinstance(values, list):
+            out.update(str(v) for v in values if v)
+    return out
+
+
 def build_slot5_rows(conn: Any, cfg: Any, limit: int = 5) -> list[dict[str, Any]]:
     """槽 5 展示行：优先本周新商品，其次最近更新的。
 
@@ -276,11 +334,31 @@ def build_slot5_rows(conn: Any, cfg: Any, limit: int = 5) -> list[dict[str, Any]
     # 每天换一批「只有官店价」的商品，避免槽 5 永远长一个样
     seed = int(today.strftime("%Y%m%d"))
 
-    rows = build_summary(conn, cfg, limit=limit, status="preorder", rotate_seed=seed)
+    # 排除最近 3 天已经上过榜的商品：只靠轮换不够，因为带街价的商品会被
+    # 排序键顶到最前面，读者看到的永远是同样两条（实测 8 天 01-08/01-11 天天出现）。
+    recent_ids = _recent_price_ids(conn, days=3)
+    rows = build_summary(conn, cfg, limit=limit, status="preorder",
+                         rotate_seed=seed, exclude_ids=recent_ids,
+                         exclude_categories=NO_PRICE_CATEGORIES)
     if not rows:
-        rows = build_summary(conn, cfg, limit=limit, status="new", rotate_seed=seed)
+        rows = build_summary(conn, cfg, limit=limit, status="new",
+                             rotate_seed=seed, exclude_ids=recent_ids,
+                             exclude_categories=NO_PRICE_CATEGORIES)
     if not rows:
-        rows = build_summary(conn, cfg, limit=limit, rotate_seed=seed)
+        rows = build_summary(conn, cfg, limit=limit, rotate_seed=seed,
+                             exclude_ids=recent_ids,
+                             exclude_categories=NO_PRICE_CATEGORIES)
+    if not rows:
+        # 都排除完了就退回「只排除品类」，宁可重复也不要空着
+        rows = build_summary(conn, cfg, limit=limit, rotate_seed=seed,
+                             exclude_categories=NO_PRICE_CATEGORIES)
+
+    # 有街价（闲鱼/淘宝）的商品最多提升一条到首位：最低价信息有价值，
+    # 但不能让它占满整个榜单。
+    if rows:
+        with_street = [r for r in rows if r.get("lowest")]
+        if with_street and rows[0] is not with_street[0]:
+            rows = [with_street[0]] + [r for r in rows if r is not with_street[0]]
 
     moves = price_movements(conn, int(cfg.get("pricing.movement_days", 7)))
 

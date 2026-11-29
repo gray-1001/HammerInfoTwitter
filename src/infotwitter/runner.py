@@ -287,7 +287,13 @@ def run_daily(
             float(cfg.get("thresholds.backlog_min_score", 45)) * scale,
             pushed_ids | current_ids,
         )
-        slots = select_slots(stories, cfg, pushed_ids, _as_dicts(backlog_rows), threshold_scale=scale)
+# 跨天近似去重：把近几天推过的标题带进选槽，挡掉"换了 story_id 的同一件事"
+        recent_titles = db.recent_pushed_titles(
+            int(cfg.get("thresholds.recent_dedup_days", 3) or 0))
+        slots = select_slots(
+            stories, cfg, pushed_ids, _as_dicts(backlog_rows),
+            threshold_scale=scale, recent_titles=recent_titles,
+        )
 
         # ---- 5b. 价格摘要（槽 5）----
         if cfg.get("pricing.auto_collect", True):
@@ -319,6 +325,9 @@ def run_daily(
             slots["mode"], len(slots["general"]), len(slots["product"]),
             "有" if slots["cn"] else "无",
         )
+        # 选槽统计落进运行记录：候选池规模、被跨天去重挡掉多少、游戏占了几槽。
+        # 以前这些只在 select_slots 内部，事后完全看不到今天为什么降级（R-02）。
+        stats["selection"] = slots.get("stats") or {}
 
         # ---- 6. 排版 ----
         # 幂等判定必须发生在**渲染之前**：已推送过的日子再跑一次，如果先渲染，

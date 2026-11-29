@@ -156,6 +156,43 @@ def story_id_for(title: str, first_seen: str) -> str:
     return hashlib.sha1(key.encode("utf-8")).hexdigest()[:16]
 
 
+def _dedup_norm(text: str) -> str:
+    """跨天去重用的标题归一化：去标点、统一 40K/40,000、压掉空白。
+
+    为什么不用 token_set 的 Jaccard：中文里「公布/官方」「视频/预告片」这类
+    同义改写会让词集重合度掉到 0.4 以下，而实际是同一条新闻（实测 0.38-0.52）。
+    字符级相似度在同一批样本上是 0.74-0.89，区分度更好。
+    """
+    s = (text or "").lower()
+    s = re.sub(r"40[,. ]?000", "40k", s)
+    s = re.sub(r"[《》「」\"'“”‘’]", "", s)
+    s = re.sub(r"[^0-9a-z\u4e00-\u9fff]+", "", s)
+    return s
+
+
+def title_similarity(a: str, b: str) -> float:
+    """标题相似度（0-1）：归一化后的字符级比例。"""
+    from difflib import SequenceMatcher
+
+    na, nb = _dedup_norm(a), _dedup_norm(b)
+    if not na or not nb:
+        return 0.0
+    return SequenceMatcher(None, na, nb).ratio()
+
+
+def is_recent_duplicate(title: str, recent_titles: list[str] | None,
+                        threshold: float = 0.7) -> bool:
+    """判断这条标题是不是「近几天推送过的同一件事」。
+
+    为什么需要它：story_id = 标题归一化 + 首次出现日期，同一件事换一天重新聚类
+    就会换 id，pushed_ids 挡不住。实测 11-24 与 11-25 把「战争黎明4 指挥官版预告片」
+    推了两次。
+    """
+    if not recent_titles:
+        return False
+    return any(title_similarity(title, t) >= threshold for t in recent_titles)
+
+
 _TIER_BUZZ_WEIGHT = {"L0": 1.0, "L1": 1.0, "L2": 0.6, "L3": 0.3}
 _TIER_RANK = {"L0": 0, "L1": 1, "L2": 2, "L3": 3}
 
@@ -1053,11 +1090,15 @@ def select_slots(
     pushed_ids: set[str],
     backlog: list[dict[str, Any]],
     threshold_scale: float = 1.0,
+    recent_titles: list[str] | None = None,
 ) -> dict[str, Any]:
     """按 §8.4 降级阶梯分配槽位。
 
     threshold_scale < 1 用于规则模式（无 LLM 时量级/可行动性维度天然偏低，
     沿用 LLM 模式的阈值会导致永远选不出内容）。
+
+    recent_titles：近几天已推送过的标题。同一件事被重新聚类后会拿到新的
+    story_id，只靠 pushed_ids 挡不住跨天重复；这里按标题相似度再挡一次。
     """
     thresholds = cfg.get("thresholds", {}) or {}
     qualified_th = float(thresholds.get("qualified_score", 60)) * threshold_scale
@@ -1070,6 +1111,11 @@ def select_slots(
     aged_min = float(thresholds.get("aged_min_score", 50)) * threshold_scale
     # 二级补位的展示分下限：原始分够、但衰减之后已经没有推送价值的事件要被挡住（N-05）
     aged_min_shown = float(thresholds.get("aged_min_shown", 40)) * threshold_scale
+    # 跨天去重：近 N 天推过的标题，相似度超阈值就不再选（解决"同一件事两个 story_id"）
+    dedup_days = int(thresholds.get("recent_dedup_days", 3) or 0)
+    dedup_sim = float(thresholds.get("recent_dedup_similarity", 0.6) or 0.6)
+    # 电子游戏新闻的每日硬配额（0=不限）。9 天实测 game 占 52.5%，挤掉了模型/规则。
+    max_game = int((cfg.get("slots", {}) or {}).get("max_game", 0) or 0)
     # 槽位数量走配置，不再硬编码 4/1/1（config.slots.* 以前是死配置，BUG-47）
     general_slots = max(1, int(cfg.get("slots.general", 4)))
     product_slots = max(0, int(cfg.get("slots.product", 1)))
@@ -1087,8 +1133,16 @@ def select_slots(
     aged: list[dict[str, Any]] = []       # 48h ~ 一周
     cn_pool: list[dict[str, Any]] = []
     undated = 0
+    recent_dup = 0
     for s in stories:
         if s["id"] in pushed_ids:
+            continue
+        # 跨天去重：同一件事被重新聚类会换 story_id，pushed_ids 挡不住，
+        # 这里按标题相似度再挡一次（近 N 天推过的相似标题直接排除）。
+        if dedup_days and is_recent_duplicate(
+                s.get("canonical_title") or s.get("title_zh") or "",
+                recent_titles, dedup_sim):
+            recent_dup += 1
             continue
         dt = parse_dt(s.get("first_seen_at"))
         if not dt or dt < week_cutoff:
@@ -1180,14 +1234,22 @@ def select_slots(
         nonlocal mode
         chosen = {x["id"] for x in selected}
         added = 0
+        # 电子游戏新闻的每日硬配额：不设限时 9 天实测 game 占 52.5%，
+        # 模型/规则类被挤没了（R-03）。
+        game_used = sum(1 for x in selected if x.get("event_type") == "game")
         for item in items:
             if len(selected) >= general_slots:
                 break
             if item["id"] in chosen:
                 continue
+            if (max_game and item.get("event_type") == "game"
+                    and game_used >= max_game):
+                continue
             selected.append({**item, "_slot_reason": reason})
             chosen.add(item["id"])
             added += 1
+            if item.get("event_type") == "game":
+                game_used += 1
         if added:
             mode = {"rumor": "rumor_fill", "cn_fill": "cn_fill",
                 "secondary": "secondary_fill"}.get(reason, mode)
@@ -1332,6 +1394,8 @@ def select_slots(
             "cn_pool": len([s for s in fresh if s.get("impact_scope") == "cn_community"]),
             "backlog_pool": len(backlog),
             "undated_skipped": undated,
+            "recent_dup_skipped": recent_dup,
+            "game_slots": sum(1 for s in selected if s.get("event_type") == "game"),
         },
     }
 

@@ -134,10 +134,31 @@ def main() -> int:
     )
     db.conn.commit()
     db.close()
+
     if failed_steps:
-        print(f"\n⚠ 有 {len(failed_steps)} 个步骤失败：{failed_steps}")
+        msg = (f"每周价格更新失败：{len(failed_steps)} 个步骤失败 {failed_steps}"
+               f"（目录 {before['catalog']}→{after['catalog']}，"
+               f"商品 {before['products']}→{after['products']}）")
+        print(f"\n⚠ {msg}")
+        # 周更失败必须留痕：以前只写 price_runs 与退出码，alert.log 里什么都没有，
+        # 连续失败也无人知晓（R-06）。
+        _write_alert(ROOT, msg)
         return 2
     return 0
+
+
+def _write_alert(root, reason: str) -> None:
+    """把周更失败写进与日更同一份 alert.log（格式保持一致）。"""
+    from infotwitter.db import CST, now_iso
+
+    try:
+        log_dir = root / "logs"
+        log_dir.mkdir(parents=True, exist_ok=True)
+        today = datetime.now(CST).date().isoformat()
+        with (log_dir / "alert.log").open("a", encoding="utf-8") as fh:
+            fh.write(f"{now_iso()}\t{today}\t{reason}\n")
+    except OSError as exc:  # noqa: BLE001
+        print(f"⚠ 写告警日志失败：{exc}")
 
 
 if __name__ == "__main__":

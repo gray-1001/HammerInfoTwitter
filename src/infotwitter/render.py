@@ -76,6 +76,7 @@ MODE_LABELS = {
     "normal": "正常",
     "aged_fill": "本周补位",
     "aged_only": "全为本周稍早",
+    "secondary_fill": "次级补位",
     "rumor_fill": "传闻补位",
     "cn_fill": "中文补位",
     "backlog_fill": "历史补位",
