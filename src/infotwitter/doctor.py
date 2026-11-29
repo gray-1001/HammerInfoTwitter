@@ -8,8 +8,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .config import Config, ROOT
-from .db import now_iso
-from .db import Database
+from .db import CST, Database, now_iso
 
 OK = "OK  "
 WARN = "WARN"

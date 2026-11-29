@@ -10,6 +10,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+
+def _ago(days: int) -> str:
+    """相对今天的前 N 天（ISO 日期）。
+
+    涨跌窗口是「最近 N 天」。测试里写死 2026-11-17 之类的绝对日期，
+    过几天就跑出窗口，测试会无缘无故变红（2026-11-29 实测两条报 KeyError）。
+    """
+    from datetime import date, timedelta
+
+    return (date.today() - timedelta(days=days)).isoformat()
+
 from infotwitter.db import Database  # noqa: E402
 from infotwitter.pricing import (  # noqa: E402
     CHANNEL_LABEL,
@@ -58,8 +69,9 @@ class PriceCase(unittest.TestCase):
         )
         self.db.conn.commit()
 
-    def _point(self, pid, channel, platform, price, observed="2026-11-17",
+    def _point(self, pid, channel, platform, price, observed=None,
                confidence="high", url="", currency="CNY"):
+        observed = observed or _ago(1)
         self.db.conn.execute(
             "INSERT OR REPLACE INTO price_points (product_id, channel, platform, price,"
             " currency, price_cny, url, observed_at, confidence, note)"
@@ -163,13 +175,13 @@ class TestLowConfidence(PriceCase):
         self.assertIsNone(rows[0]["lowest"], "低置信的 ¥50 不该成为最低价")
 
     def test_low_ignored_in_movements(self):
-        self._point("39-13", "gw_uk", "Element Games", 200, observed="2026-11-10", confidence="low")
-        self._point("39-13", "gw_uk", "Element Games", 100, observed="2026-11-16", confidence="low")
+        self._point("39-13", "gw_uk", "Element Games", 200, observed=_ago(10), confidence="low")
+        self._point("39-13", "gw_uk", "Element Games", 100, observed=_ago(2), confidence="low")
         self.assertEqual(price_movements(self.db.conn, 7), {})
 
     def test_normal_movement_still_computed(self):
-        self._point("39-13", "cn_official", "GW China RRP", 400, observed="2026-11-15")
-        self._point("39-13", "cn_official", "GW China RRP", 370, observed="2026-11-17")
+        self._point("39-13", "cn_official", "GW China RRP", 400, observed=_ago(3))
+        self._point("39-13", "cn_official", "GW China RRP", 370, observed=_ago(1))
         moves = price_movements(self.db.conn, 7)
         self.assertEqual(moves[("39-13", "cn_official")], -7.5)
 
@@ -355,14 +367,14 @@ class TestMovementScope(PriceCase):
     """P-07：多卖家渠道不算涨跌。"""
 
     def test_multi_platform_channel_skipped(self):
-        self._point("39-13", "xianyu", "卖家甲", 300, observed="2026-11-15")
-        self._point("39-13", "xianyu", "卖家乙", 100, observed="2026-11-16")
+        self._point("39-13", "xianyu", "卖家甲", 300, observed=_ago(3))
+        self._point("39-13", "xianyu", "卖家乙", 100, observed=_ago(2))
         self.assertEqual(price_movements(self.db.conn, 7), {},
                          "不同卖家的报价不是时间序列")
 
     def test_single_platform_channel_compared(self):
-        self._point("39-13", "gw_uk", "Element Games", 100, observed="2026-11-15")
-        self._point("39-13", "gw_uk", "Element Games", 90, observed="2026-11-17")
+        self._point("39-13", "gw_uk", "Element Games", 100, observed=_ago(3))
+        self._point("39-13", "gw_uk", "Element Games", 90, observed=_ago(1))
         moves = price_movements(self.db.conn, 7)
         self.assertEqual(moves[("39-13", "gw_uk")], -10.0)
 
