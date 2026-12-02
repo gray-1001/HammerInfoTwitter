@@ -276,6 +276,11 @@ def price_coverage(conn: Any) -> dict[str, Any]:
     dates = [r["observed_at"] for r in conn.execute(
         "SELECT DISTINCT observed_at FROM price_points ORDER BY observed_at"
     )]
+    street_last = conn.execute(
+        "SELECT MAX(observed_at) FROM price_points"
+        " WHERE channel IN ('taobao','xianyu','manual')"
+        " AND COALESCE(confidence,'medium') <> 'low'"
+    ).fetchone()[0]
     return {
         "products": total,
         "with_street": street,
@@ -283,6 +288,7 @@ def price_coverage(conn: Any) -> dict[str, Any]:
         "dates": len(dates),
         "first_date": dates[0] if dates else "",
         "last_date": dates[-1] if dates else "",
+        "street_last_date": str(street_last or "")[:10],
     }
 
 

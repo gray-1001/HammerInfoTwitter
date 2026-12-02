@@ -1,4 +1,4 @@
-﻿{% macro fb(story_id) -%}
+{% macro fb(story_id) -%}
 <div class="fb" data-story="{{ story_id }}">
   <button type="button" data-sig="useful">👍 有用</button>
   <button type="button" data-sig="useless">👎 没用</button>
@@ -132,6 +132,7 @@
       海外价 = 英国零售价观测值；国内官店 = GW 中国建议零售价；预期价 = 模型推算（仅无官店观测时给出）；国内最低 = ≥2 个渠道时的最低观测
       {% set asof = product_rows | map(attribute='data_date') | select | list %}
       {% if asof %}&nbsp;·&nbsp; 数据日 {{ asof | max }}{% endif %}
+      {% if street_stale_days and street_stale_days > 7 %}&nbsp;·&nbsp; <span style="color:#b5761a">国内街价已 {{ street_stale_days }} 天未更新</span>{% endif %}
     </div>
     <div class="table-wrap"><table>
       <tr><th>商品</th><th>海外价</th><th>国内官店</th><th>预期价</th><th>国内最低</th><th>涨跌</th><th>置信</th></tr>

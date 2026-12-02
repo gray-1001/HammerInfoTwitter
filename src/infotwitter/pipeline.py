@@ -94,6 +94,27 @@ PRODUCT_NEGATIVE_HINTS = (
 
 PRODUCT_EVENT_TYPES = ("mini", "novel", "rules")
 
+# 电子游戏内容的判定补充。分类器偶尔把游戏新闻标成 rules/other
+# （12-01 的 Darktide 就被标成 rules），只按 event_type 做配额会被绕过。
+# 这里只放"专指电子游戏"的词，避免把模型新闻里的 Space Marine 也误伤。
+GAME_HINTS = (
+    "darktide", "dawn of war", "战争黎明", "boltgun", "爆弹枪",
+    "total war", "全面战争", "vermintide", "末世鼠疫",
+    "space marine 2", "星际战士2", "rogue trader", "行商浪人",
+)
+
+
+def is_game_like(story: dict[str, Any]) -> bool:
+    """是否属于「电子游戏」类内容（分类结果 + 关键词兜底）。
+
+    用于每日 game 配额：只看 event_type 时，一条被错标成 rules 的游戏新闻
+    就能绕过 max_game（实测 12-01 当天实际 3 条游戏内容）。
+    """
+    if story.get("event_type") == "game":
+        return True
+    blob = f"{story.get('title_zh') or ''} {story.get('canonical_title') or ''}".lower()
+    return any(hint in blob for hint in GAME_HINTS)
+
 
 def is_product_item(story: dict[str, Any]) -> bool:
     """槽 5 的入选判定。
@@ -1055,7 +1076,10 @@ def diversify(
     for item in items:
         if len(picked) >= k:
             break
-        title = item.get("canonical_title") or item.get("title_zh") or ""
+        # 跨语言重复：中文站转载 + 英文原发是同一件事，但 canonical_title 一中一英
+        # 词集交集为 0，diversify 完全失效（11-24 槽1/槽2 同一支预告片占了两格）。
+        # 译名由 LLM 统一生成，所以这里优先用 title_zh 比较。
+        title = item.get("title_zh") or item.get("canonical_title") or ""
         tok = token_set(title)
         duplicate = False
         for prev in tokens:
@@ -1139,8 +1163,10 @@ def select_slots(
             continue
         # 跨天去重：同一件事被重新聚类会换 story_id，pushed_ids 挡不住，
         # 这里按标题相似度再挡一次（近 N 天推过的相似标题直接排除）。
+        # 跨天去重同样要按译名比较：pushes 里存的是 title_zh，
+        # 用原文标题去比会漏掉"中文转载 vs 英文原发"这种同一事件。
         if dedup_days and is_recent_duplicate(
-                s.get("canonical_title") or s.get("title_zh") or "",
+                s.get("title_zh") or s.get("canonical_title") or "",
                 recent_titles, dedup_sim):
             recent_dup += 1
             continue
@@ -1193,11 +1219,34 @@ def select_slots(
     # §7.2 破平规则：同分时按 量级 → 权威 → 首发早 决定先后
     fresh.sort(key=tie_break_key)
 
-    def pick_qualified(items):
-        return [
+    def _has_display_text(s: dict[str, Any]) -> bool:
+        """能不能给读者讲清楚这条是什么。
+
+        选槽只看分数与权威度，没有校验摘要：实测 341/1805 条 story 的
+        summary 为空，其中 3 条被推送，读者只看到一行标题（P0-2）。
+        """
+        return bool((s.get("summary") or "").strip()
+                    or (s.get("why_matters") or "").strip())
+
+    def _pick(items, threshold: float):
+        """按阈值挑候选：能讲清楚的优先，不够时才放没有摘要的进来。
+
+        硬排除会让"整池都没摘要"的日子直接空槽（实测 18% 的 story 没摘要），
+        所以做成"降级"而不是"过滤"：先只取有摘要/有要点的，数量够就完全不碰
+        空摘要的；不够才补位，且渲染时明确标注「暂无摘要」（P0-2）。
+        """
+        qualified = [
             s for s in items
-            if s.get("authenticity") != "L3" and (s.get("importance_total") or 0) >= qualified_th
+            if s.get("authenticity") != "L3" and (s.get("importance_total") or 0) >= threshold
         ]
+        described = [s for s in qualified if _has_display_text(s)]
+        if len(described) >= general_slots:
+            return described
+        rest = [s for s in qualified if not _has_display_text(s)]
+        return described + rest
+
+    def pick_qualified(items):
+        return _pick(items, qualified_th)
 
     # 二级阈值：主阈值常常只剩个位数候选（实测 48h 池 518 条里 ≥55 分仅 4 条），
     # 一旦这 4 条里有已推送的，就会直接空日报。所以主阈值之后先退到二级阈值，
@@ -1207,11 +1256,7 @@ def select_slots(
         secondary_th = max(0.0, qualified_th - 5)
 
     def pick_secondary(items):
-        return [
-            s for s in items
-            if s.get("authenticity") != "L3"
-            and (s.get("importance_total") or 0) >= secondary_th
-        ]
+        return _pick(items, secondary_th)
 
     global_items = [s for s in fresh if s.get("impact_scope") != "cn_community"]
     # 补位优先级：通识 → 商品 → 中文社区 → 传闻 → 历史 backlog → 如实少推
@@ -1235,20 +1280,19 @@ def select_slots(
         chosen = {x["id"] for x in selected}
         added = 0
         # 电子游戏新闻的每日硬配额：不设限时 9 天实测 game 占 52.5%，
-        # 模型/规则类被挤没了（R-03）。
-        game_used = sum(1 for x in selected if x.get("event_type") == "game")
+        # 模型/规则类被挤没了（R-03）。用 is_game_like 兜底分类错误（S-05）。
+        game_used = sum(1 for x in selected if is_game_like(x))
         for item in items:
             if len(selected) >= general_slots:
                 break
             if item["id"] in chosen:
                 continue
-            if (max_game and item.get("event_type") == "game"
-                    and game_used >= max_game):
+            if max_game and is_game_like(item) and game_used >= max_game:
                 continue
             selected.append({**item, "_slot_reason": reason})
             chosen.add(item["id"])
             added += 1
-            if item.get("event_type") == "game":
+            if is_game_like(item):
                 game_used += 1
         if added:
             mode = {"rumor": "rumor_fill", "cn_fill": "cn_fill",
@@ -1372,6 +1416,16 @@ def select_slots(
     # 选完后再按破平键统一重排，保证「第 N 条的分数不低于第 N+1 条」这个契约不被破坏
     picked_general.sort(key=tie_break_key)
 
+    # 槽 6 也要受游戏配额约束：12-01 中文槽推的是一条 PSP 游戏汉化，
+    # 加上通用槽两条，当天实际 3 条游戏内容（S-05）。
+    # 首选被挡时先找次选（非游戏），实在没有才空着。
+    if cn_slot is not None and max_game and is_game_like(cn_slot):
+        if sum(1 for s in picked_general if is_game_like(s)) >= max_game:
+            alt = next((c for c in cn_candidates if not is_game_like(c)), None)
+            log.info("槽 6 首选属于电子游戏且已达每日配额，%s",
+                     "改用次选" if alt is not None else "本次跳过")
+            cn_slot = alt
+
     # 槽 5 为空但商品类新闻已在通识槽里时，给出交叉引用而不是重复列出
     product_refs: list[int] = []
     if not product:
@@ -1395,7 +1449,14 @@ def select_slots(
             "backlog_pool": len(backlog),
             "undated_skipped": undated,
             "recent_dup_skipped": recent_dup,
-            "game_slots": sum(1 for s in selected if s.get("event_type") == "game"),
+            "empty_summary_skipped": sum(
+                1 for s in stories
+                if (s.get("importance_total") or 0) >= qualified_th
+                and not (s.get("summary") or "").strip()
+                and not (s.get("why_matters") or "").strip()
+            ),
+            "game_slots": sum(1 for s in picked_general if is_game_like(s))
+            + (1 if cn_slot is not None and is_game_like(cn_slot) else 0),
         },
     }
 

@@ -347,15 +347,29 @@ def fetch_fulltext(
         "正文抓取完成：%d/%d 成功（HTTP %d / 浏览器 %d / 跳过 %d），用时 %.1fs",
         len(results), len(targets), http_ok, browser_ok, skipped, time.time() - t0,
     )
-    # 失败的域名分布：只看总数没法判断是"全网都抓不到"还是某几个站点在拦，
-    # 排查时先看这一行（S-04）。
-    missing = [it["url"] for it in targets if it["url"] not in results]
-    if missing:
+    # 失败统计的两个口径修正（2026-12-02）：
+    #   - youtube/reddit 这类是"主动跳过"，不是失败（否则失败率被虚高，
+    #     11-30 的 76% 里就混着它们）；
+    #   - Google News 是跳转还原，单独计数——它失败和站点抓取失败是两回事。
+    missing: list[str] = []
+    gnews_missing = 0
+    for it in targets:
+        url = it["url"]
+        if url in results:
+            continue
+        if (urlparse(url).hostname or "").lower() == GOOGLE_NEWS_HOST:
+            gnews_missing += 1
+            continue
+        if is_useless_url(url):
+            continue
+        missing.append(url)
+    if missing or gnews_missing:
         from collections import Counter
 
         hosts = Counter((urlparse(u).hostname or "").lower() for u in missing)
         top = ", ".join(f"{h}×{n}" for h, n in hosts.most_common(5) if h)
-        log.warning("正文抓取失败 %d 篇，域名分布：%s", len(missing), top or "（无域名）")
+        log.warning("正文抓取失败 %d 篇（另有 Google News 还原失败 %d 篇），域名分布：%s",
+                    len(missing), gnews_missing, top or "（无域名）")
     return results
 
 
@@ -642,13 +656,28 @@ def enrich_docs(cfg: Any, db: Any, docs: list[dict[str, Any]],
 
     if stats is not None:
         requested = min(len(to_fetch), fetch_cap)
-        got = sum(1 for t in to_fetch[:requested] if fetched.get(t["url"]))
+        window = to_fetch[:requested]
+        got = sum(1 for t in window if fetched.get(t["url"]))
+        # 分母只算"真的该抓的"：跳过的不算，Google News 还原单独统计
+        gnews = sum(1 for t in window
+                    if (urlparse(t["url"]).hostname or "").lower() == GOOGLE_NEWS_HOST)
+        gnews_ok = sum(1 for t in window
+                       if (urlparse(t["url"]).hostname or "").lower() == GOOGLE_NEWS_HOST
+                       and fetched.get(t["url"]))
+        skipped = sum(1 for t in window
+                      if is_useless_url(t["url"])
+                      and (urlparse(t["url"]).hostname or "").lower() != GOOGLE_NEWS_HOST)
+        attempted = max(0, requested - skipped)
         stats.update({
             "targets": len(targets),
             "cached": cached_hits,
             "requested": requested,
+            "skipped": skipped,
             "ok": got,
-            "failed": max(0, requested - got),
+            "failed": max(0, attempted - got),
+            "attempted": attempted,
+            "gnews": gnews,
+            "gnews_ok": gnews_ok,
             "updated": updated,
             "date_fixed": date_fixed,
             "url_fixed": url_fixed,

@@ -73,6 +73,8 @@ def main() -> int:
     ap.add_argument("--limit-pages", type=int, default=0)
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--only-landing", default="", help="只抓某个入口（URL 片段匹配）")
+    ap.add_argument("--restart-every", type=int, default=150,
+                    help="每处理 N 页重建一次浏览器（0=不重建）")
     args = ap.parse_args()
 
     cfg = load_config()
@@ -97,14 +99,24 @@ def main() -> int:
 
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(
-            headless=True,
-            proxy={"server": cfg.proxy} if cfg.proxy else None,
-            args=["--disable-blink-features=AutomationControlled"],
-        )
-        ctx = browser.new_context(user_agent=cfg.user_agent, locale="en-GB",
-                                  viewport={"width": 1440, "height": 1600})
-        page = ctx.new_page()
+        def _launch():
+            """起一个浏览器 + 上下文，返回 (browser, page)。
+
+            长跑必须能重建：11-30 那次 Chromium 崩过一次之后，剩下 300 多页
+            全部 TargetClosedError，脚本还在硬跑（P1-2）。
+            """
+            browser = p.chromium.launch(
+                headless=True,
+                proxy={"server": cfg.proxy} if cfg.proxy else None,
+                args=["--disable-blink-features=AutomationControlled"],
+            )
+            ctx = browser.new_context(user_agent=cfg.user_agent, locale="en-GB",
+                                      viewport={"width": 1440, "height": 1600})
+            return browser, ctx.new_page()
+
+        browser, page = _launch()
+        restarts = 0
+        restart_every = max(0, int(getattr(args, "restart_every", 150) or 0))
 
         # 1) 从入口页收集子分类，同时抽入口页自己的商品卡片
         #    （Black Library 这类落地页是直接列商品的，不抽会漏掉小说）
@@ -179,8 +191,18 @@ def main() -> int:
                 pages_failed += 1
                 consecutive_fail += 1
                 print(f"  [{i}/{len(subcats)}] 失败 {path}: {type(exc).__name__}")
-                # 浏览器崩了以后每页都会抛 TargetClosedError；11-30 就这样白跑了
-                # 300 多页。连续 5 页失败基本可以判定浏览器/站点已不可用，直接中止。
+                # 浏览器崩了就重建再继续，而不是让后面每一页都抛 TargetClosedError
+                if type(exc).__name__ in ("TargetClosedError", "BrowserClosedError"):
+                    try:
+                        browser.close()
+                    except Exception:  # noqa: BLE001
+                        pass
+                    browser, page = _launch()
+                    restarts += 1
+                    consecutive_fail = 0
+                    print(f"  ↻ 浏览器已重建（第 {restarts} 次）")
+                    continue
+                # 重建也救不回来时，连续 5 页失败基本可以判定站点不可用，直接中止。
                 if consecutive_fail >= 5:
                     aborted = f"连续 {consecutive_fail} 页失败，提前中止"
                     print(f"⚠ {aborted}")
@@ -188,6 +210,15 @@ def main() -> int:
                 continue
             consecutive_fail = 0
             pages_done += 1
+            # 定期重建，避免长跑内存泄漏把浏览器拖崩
+            if restart_every and pages_done % restart_every == 0:
+                try:
+                    browser.close()
+                except Exception:  # noqa: BLE001
+                    pass
+                browser, page = _launch()
+                restarts += 1
+                print(f"  ↻ 定期重建浏览器（已处理 {pages_done} 页）")
             if not args.dry_run and items:
                 ts = now_iso()
                 with db.tx() as conn:
@@ -231,7 +262,7 @@ def main() -> int:
         payload = _json.dumps({"crawl_catalog": {
             "pages": pages_done, "failed_pages": pages_failed,
             "fail_ratio": round(fail_ratio, 3), "saved": saved,
-            "aborted": aborted}}, ensure_ascii=False)
+            "aborted": aborted, "browser_restarts": restarts}}, ensure_ascii=False)
         if run_id is not None:
             db.conn.execute(
                 "UPDATE price_runs SET status=?, finished_at=?, stats=? WHERE id=?",

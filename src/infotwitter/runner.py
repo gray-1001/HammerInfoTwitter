@@ -128,6 +128,16 @@ def run_daily(
                 log.error(msg)
                 _write_alert(cfg, today, msg, category="采集")
                 stats["collect_dead"] = True
+            elif failed:
+                # 单源失败不算事，但"半数以上源同时失败"意味着当天内容天然残缺
+                # （11-23、11-26 都是 37/46 源失败，采集只剩 60 条）。
+                fail_ratio = len(failed) / enabled if enabled else 0.0
+                stats["source_fail_ratio"] = round(fail_ratio, 2)
+                if enabled >= 20 and fail_ratio >= 0.5:
+                    msg = (f"采集源失败 {len(failed)}/{enabled}（{fail_ratio:.0%}），"
+                           f"当日内容可能偏少")
+                    log.warning(msg)
+                    _write_alert(cfg, today, msg, category="采集")
             log.info("采集 %d 条，新增 %d 条，失败源 %d 个", len(docs), inserted, len(failed))
 
         # ---- 2. LLM 分析（仅未分析过的）----
@@ -161,15 +171,18 @@ def run_daily(
             # 正文抓取是最大的静默失败来源：失败要分类计数，并让它在 alert 里可见
             if fetch_stats:
                 stats["content_fetch"] = fetch_stats
-                requested = int(fetch_stats.get("requested") or 0)
+                # 分母用 attempted：skipped（youtube/reddit 这类）不算失败，
+                # Google News 还原单独报，否则失败率会被虚高（P1-3）。
+                attempted = int(fetch_stats.get("attempted")
+                                or fetch_stats.get("requested") or 0)
                 # 变量名不能叫 failed：外层 failed 是「失败源列表」，会被 build_report 使用。
-                # 之前这里写成 failed = int(...)，把它覆盖成整数，
-                # 导致 11-21 12:00 那次在 build_report 里抛 TypeError: 'int' object is not iterable，
-                # 整轮在推送前崩掉。
                 fetch_failed = int(fetch_stats.get("failed") or 0)
-                if requested >= 10 and fetch_failed / requested >= 0.5:
-                    msg = (f"正文抓取失败率过高：{fetch_failed}/{requested} 失败"
-                           f"（缓存命中 {fetch_stats.get('cached', 0)}）")
+                if attempted >= 10 and fetch_failed / attempted >= 0.5:
+                    msg = (f"正文抓取失败率过高：{fetch_failed}/{attempted} 失败"
+                           f"（跳过 {fetch_stats.get('skipped', 0)}，"
+                           f"Google News 还原 {fetch_stats.get('gnews_ok', 0)}"
+                           f"/{fetch_stats.get('gnews', 0)}，"
+                           f"缓存命中 {fetch_stats.get('cached', 0)}）")
                     log.warning(msg)
                     _write_alert(cfg, today, msg, category="内容")
             rows = db.recent_raw_docs(analysis_hours)

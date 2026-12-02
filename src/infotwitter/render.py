@@ -4,7 +4,8 @@ from __future__ import annotations
 import html as html_mod
 import json
 import logging
-from datetime import datetime
+import re
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -135,7 +136,7 @@ def _item_block(index: int, item: dict[str, Any], level: int, summary_limit: int
     if level <= 0 and item.get("why_matters"):
         lines.append(f"   {_clip(item['why_matters'], 40)}")
     if level <= 1 and item.get("summary"):
-        lines.append(f"   {_clip(item['summary'], summary_limit)}")
+        lines.append(f"   {_clip(_dedupe_date_range(item['summary']), summary_limit)}")
     tag = f"   {item.get('authenticity', 'L2')}"
     conf = item.get("confidence") or ""
     if conf:
@@ -204,6 +205,11 @@ def build_push_text(
             stale = max((int(r.get("stale_days") or 0) for r in product_rows), default=0)
             if stale > 7:
                 parts.append(f"   ⚠ 价格数据已 {stale} 天未更新")
+            # 国内街价（闲鱼/淘宝）与海外价是两条独立数据源，要分别提示：
+            # 海外价每天有、街价可能两周不动（P2-2）。
+            street_days = _street_stale_days(slots.get("price_coverage") or {})
+            if street_days > 7:
+                parts.append(f"   ⚠ 国内街价（闲鱼/淘宝）已 {street_days} 天未更新")
         elif product:
             # 与另外两处标题保持一致：台账以前记「本周模型快讯」，正文却是「模型价格速览」（P2-5）
             parts.append(f"⑤ 模型价格速览（{len(product)} 项）")
@@ -222,6 +228,8 @@ def build_push_text(
             age = float(cn.get("age_days") or 0)
             parts.append("")
             parts.append(f"⑥ 【中文社区】{_clip(cn.get('title_zh') or cn.get('canonical_title') or '', 30)}")
+            if cn.get("cn_score") is not None:
+                parts.append(f"   （社区分 {cn['cn_score']}，与上面几槽口径不同）")
             if age >= 1:
                 parts.append(f"   （{age:.0f} 天前）")
             if level <= 1 and cn.get("why_matters"):
@@ -389,7 +397,8 @@ def build_push_html(
         parts.append(
             f'<b style="font-size:14px">⑥ 【中文社区】</b>'
             f'<b style="font-size:14px;color:#111">{esc(_clip(cn.get("title_zh") or cn.get("canonical_title") or "", 34))}</b><br>'
-            f'<span style="color:#999;font-size:12px">{cn.get("cn_score") or cn.get("importance_total", 0)}分</span>'
+            f'<span style="color:#999;font-size:12px">社区分 {cn.get("cn_score") or cn.get("importance_total", 0)}'
+            f'（与普通槽评分卡不同，不直接可比）</span>'
             f'{age_tag}'
         )
         if cn.get("why_matters"):
@@ -458,6 +467,36 @@ def build_push_message(
     return build_push_text(slots, date, report_url, max_bytes, allow_split=allow_split)
 
 
+def _street_stale_days(coverage: dict[str, Any]) -> int:
+    """国内街价距今多少天（没有街价数据返回 0，不提示）。"""
+    last = str(coverage.get("street_last_date") or "")[:10]
+    if not last:
+        return 0
+    try:
+        return max(0, (datetime.now(CST).date() - date.fromisoformat(last)).days)
+    except ValueError:
+        return 0
+
+
+def _dedupe_date_range(text: str) -> str:
+    """去掉「12月3日（标准版）至 12月3日」这类重复日期。
+
+    LLM 生成摘要时偶尔会写出首尾同一天的区间（12-01 推送里就有一条）。
+    只在两端日期完全相同的时候折叠，真实的「11月30日至12月3日」不动。
+    """
+    if not text:
+        return text
+
+    def _repl(m: re.Match) -> str:
+        start, middle, end = m.group(1), m.group(2), m.group(3)
+        return (start + middle).rstrip() if start == end else m.group(0)
+
+    return re.sub(
+        r"(\d{1,2}月\d{1,2}日)([^。；，]{0,12}?)(?:至|到)\s*(\d{1,2}月\d{1,2}日)",
+        _repl, text,
+    )
+
+
 def build_report(
     slots: dict[str, Any],
     date: str,
@@ -502,6 +541,14 @@ def build_report(
             if item.get("importance_total") else 1.0
         )
 
+        if item.get("summary"):
+            item["summary"] = _dedupe_date_range(item["summary"])
+
+        # 空摘要不能留白：读者至少要知道"这条没有摘要、去看原文"（P0-2）。
+        # 选槽已经会挡掉空摘要候选，这里兜底历史数据与补位池。
+        if not (item.get("summary") or "").strip() and not (item.get("why_matters") or "").strip():
+            item["summary"] = "（本条暂无摘要，点击原文查看）"
+
         ids = item.get("source_ids") or []
         if isinstance(ids, str):
             try:
@@ -536,6 +583,7 @@ def build_report(
         general=[enrich(x) for x in slots.get("general") or []],
         product=[enrich(x) for x in slots.get("product") or []],
         product_rows=slots.get("product_rows") or [],
+        street_stale_days=_street_stale_days(slots.get("price_coverage") or {}),
         product_refs=slots.get("product_refs") or [],
         price_coverage=slots.get("price_coverage") or {},
         cn=enrich(slots["cn"]) if slots.get("cn") else None,

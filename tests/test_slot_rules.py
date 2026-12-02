@@ -40,6 +40,8 @@ def _story(sid: str, title: str, *, score: float = 50.0, event_type: str = "rule
         "n_sources": 1,
         "source_ids": ["whc_news"],
         "primary_url": "https://example.com/x",
+        "summary": "这是一条测试摘要，用来让候选通过展示性校验。",
+        "why_matters": "为什么重要",
     }
 
 
