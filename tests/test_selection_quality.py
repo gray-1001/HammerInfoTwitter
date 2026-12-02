@@ -179,13 +179,3 @@ class RenderPolishTest(unittest.TestCase):
         text = "活动从11月30日至12月3日举行"
         self.assertEqual(_dedupe_date_range(text), text)
 
-    def test_street_stale_days(self):
-        from infotwitter.render import _street_stale_days
-
-        self.assertEqual(_street_stale_days({}), 0)
-        self.assertEqual(_street_stale_days({"street_last_date": ""}), 0)
-        self.assertGreater(_street_stale_days({"street_last_date": "2026-11-18"}), 7)
-
-
-if __name__ == "__main__":
-    unittest.main()

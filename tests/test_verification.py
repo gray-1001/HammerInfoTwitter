@@ -22,7 +22,6 @@ from infotwitter.pipeline import (  # noqa: E402
     cn_scarcity,
     cn_source_trust,
     confidence_text,
-    is_product_item,
     score_cn_story,
     tie_break_key,
 )
@@ -155,25 +154,6 @@ class TestTieBreak(unittest.TestCase):
         self.assertEqual([s["id"] for s in sorted([a, b], key=tie_break_key)], ["b", "a"])
 
 
-class TestProductItem(unittest.TestCase):
-    def test_preorder_news_counts_as_product(self):
-        s = make_story(event_type="mini", actionability=4,
-                       title="New Battleforce boxes now up for pre-order")
-        self.assertTrue(is_product_item(s))
-
-    def test_other_event_type_with_strong_signal_still_counts(self):
-        s = make_story(event_type="other", actionability=4,
-                       title="战锤40K 新模型开启预售")
-        self.assertTrue(is_product_item(s), "强商品词应能突破 event_type=mini 的限定")
-
-    def test_painting_tutorial_is_excluded(self):
-        s = make_story(event_type="mini", actionability=4,
-                       title="战锤40K 涂装教程：星际战士涂装分享")
-        self.assertFalse(is_product_item(s))
-
-    def test_low_actionability_excluded(self):
-        s = make_story(event_type="mini", actionability=1, title="New kit revealed")
-        self.assertFalse(is_product_item(s))
 
 
 class TestWindowSemantics(unittest.TestCase):

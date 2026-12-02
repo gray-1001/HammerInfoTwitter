@@ -16,7 +16,6 @@ from .db import CST, Database, now_iso
 from .llm import build_llm
 from .notify import ConsoleNotifier, build_notifier
 from .pipeline import cluster_docs, merge_same_title, run_analysis, score_story, select_slots
-from .pricing import build_slot5_rows
 from .render import build_push_message, build_push_title, build_report
 from .server import ensure_running
 
@@ -308,34 +307,12 @@ def run_daily(
             threshold_scale=scale, recent_titles=recent_titles,
         )
 
-        # ---- 5b. 价格摘要（槽 5）----
-        if cfg.get("pricing.auto_collect", True):
-            try:
-                from .pricing import auto_refresh
-
-                price_stats = auto_refresh(db.conn, cfg)
-                stats["price_auto"] = price_stats
-            except Exception as exc:  # noqa: BLE001
-                # 价格刷新失败不能影响日报主链路
-                log.warning("价格自动刷新失败（不影响推送）：%s", exc)
-        slots["product_rows"] = build_slot5_rows(db.conn, cfg, 5)
-        # 价格覆盖情况：报告页要把"我们其实只有这么多数据"写清楚，而不是装作完整
-        try:
-            from .pricing import price_coverage
-
-            slots["price_coverage"] = price_coverage(db.conn)
-        except Exception as exc:  # noqa: BLE001
-            log.debug("价格覆盖统计失败（不影响推送）：%s", exc)
-            slots["price_coverage"] = {}
-        total_products = db.conn.execute("SELECT COUNT(*) c FROM products").fetchone()["c"]
-        total_points = db.conn.execute("SELECT COUNT(*) c FROM price_points").fetchone()["c"]
+        # ---- 5b. 选槽结果 ----
+        # 价格模块已于 2026-12-02 整体剥离（见 pricing_tool/），日报只保留
+        # 通用槽与中文社区槽，不再装配价格表。
         log.info(
-            "价格：商品主表 %d 个，价格点 %d 条，槽 5 展示 %d 行",
-            total_products, total_points, len(slots["product_rows"]),
-        )
-        log.info(
-            "=== 选槽：mode=%s 通用=%d 商品=%d 中文=%s ===",
-            slots["mode"], len(slots["general"]), len(slots["product"]),
+            "=== 选槽：mode=%s 通用=%d 中文=%s ===",
+            slots["mode"], len(slots["general"]),
             "有" if slots["cn"] else "无",
         )
         # 选槽统计落进运行记录：候选池规模、被跨天去重挡掉多少、游戏占了几槽。
@@ -346,9 +323,7 @@ def run_daily(
         # 幂等判定必须发生在**渲染之前**：已推送过的日子再跑一次，如果先渲染，
         # 就会把 reports/{date}.html 与 latest.html 覆盖成重算后的另一份，
         # 读者点开推送里的链接看到的内容和当时发出去的已经不是一回事（D-02）。
-        has_content = any(
-            slots.get(k) for k in ("general", "product", "cn", "product_rows")
-        )
+        has_content = any(slots.get(k) for k in ("general", "cn"))
         # 状态机收敛：上次若在「在途(2)」状态被杀（任务超时/断电），这一行永远不会变，
         # 而 pending_today 会让我们今天静默不推、退出码还是 0。启动时先把它判为失败，
         # 当天可以重试；同时在 alert 里留痕（P-01：状态机要有终态与恢复）。
@@ -373,7 +348,7 @@ def run_daily(
                 "collected": len(docs), "inserted": inserted, "stories": len(stories),
             "skipped_collect": bool(skip_collect),
                 "mode": slots["mode"], "general": len(slots["general"]),
-                "product": len(slots["product"]), "cn": 1 if slots["cn"] else 0,
+                "cn": 1 if slots["cn"] else 0,
                 "llm": llm.stats(), "push": "already_pushed",
             })
             db.finish_run(run_id, "ok", stats)
@@ -440,7 +415,6 @@ def run_daily(
             "stories": len(stories),
             "mode": slots["mode"],
             "general": len(slots["general"]),
-            "product": len(slots["product"]),
             "cn": 1 if slots["cn"] else 0,
             "llm": llm.stats(),
             "report": str(report_path),
@@ -636,9 +610,7 @@ def _push_rows(
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """构造这一批台账行，并返回需要标记为已推送的 story id。
 
-    台账记的是「这次到底发了什么」，不是「选中了什么」。发送条件里包含
-    `product_rows`（只有价格表也能发），写台账时也必须认它，否则纯价格日
-    发了却不记账，`pushed_today` 为 False，同一天第二次运行会再推一遍（D-01）。
+    台账记的是「这次到底发了什么」，不是「选中了什么」。
     """
     rows: list[dict[str, Any]] = []
     story_ids: list[str] = []
@@ -654,23 +626,6 @@ def _push_rows(
             }
         )
         story_ids.append(item["id"])
-
-    if slots.get("product") or slots.get("product_rows"):
-        price_ids = [r.get("id") for r in (slots.get("product_rows") or []) if r.get("id")]
-        prod_story_ids = [p["id"] for p in (slots.get("product") or [])]
-        rows.append(
-            {
-                "push_date": today, "slot": 5, "story_id": None,
-                # 标题必须和正文一致：正文是「模型价格速览」，台账不能记成「本周模型快讯」
-                "title": "模型价格速览",
-                "sku_ids": price_ids or prod_story_ids,
-                "channel": channel, "payload": payload,
-            }
-        )
-        # 商品槽的 story 不写进 story_ids：正文只展示价格表，读者没有看到它的新闻卡。
-        # 以前这里 extend 了，导致 11-19 那天 ba5b6675（Chaos Knights 58.4）被标「已推送」
-        # 却从没出现在正文里——内容被静默消费，以后也不会再推（P-15）。
-        # 它们的 id 已经记在 sku_ids 里，需要追溯时查得到。
 
     if slots.get("cn"):
         cn = slots["cn"]

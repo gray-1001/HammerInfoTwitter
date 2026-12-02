@@ -40,12 +40,6 @@ class TestAgeNote(unittest.TestCase):
 class TestPushTextSlotTitles(unittest.TestCase):
     """槽 5 的标题在文本、HTML、台账三处必须一致（P2-5）。"""
 
-    def test_product_list_title(self):
-        slots = {"general": [], "product": [{"title_zh": "混沌骑士战团包"}],
-                 "product_rows": [], "cn": None}
-        text = build_push_text(slots, "2026-11-18", "http://x", max_bytes=20000)
-        self.assertIn("模型价格速览", text)
-        self.assertNotIn("本周模型快讯", text)
 
 
 class TestPushRowsLedger(unittest.TestCase):
@@ -58,13 +52,6 @@ class TestPushRowsLedger(unittest.TestCase):
 
         return Database(Path(tempfile.mkdtemp()) / "t.db")
 
-    def test_slot5_title_matches_body(self):
-        db = self._db()
-        slots = {"general": [], "product_rows": [{"id": "39-13"}], "product": []}
-        rows, _ = _push_rows(db, "2026-11-18", slots, "<p>", "pushplus")
-        slot5 = [r for r in rows if r["slot"] == 5][0]
-        self.assertEqual(slot5["title"], "模型价格速览")
-        db.close()
 
     def test_slot6_records_cn_score(self):
         db = self._db()

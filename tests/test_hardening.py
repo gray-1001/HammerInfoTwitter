@@ -21,7 +21,6 @@ from infotwitter.adapters import is_valid_feed  # noqa: E402
 from infotwitter.adapters.bilibili import _hash as bili_hash, _safe_int  # noqa: E402
 from infotwitter.db import Database  # noqa: E402
 from infotwitter.llm import evidence_supported  # noqa: E402
-from infotwitter.pricing import edition_signature, expected_price  # noqa: E402
 from infotwitter.tokens import feedback_token, verify_feedback_token  # noqa: E402
 
 
@@ -156,28 +155,9 @@ class TestPricingGuards(unittest.TestCase):
                 "pricing.spread": 0.10,
             }.get(dotted, default)
 
-    def test_expected_price_range_is_ordered(self):
-        m = expected_price(109.0, "GBP", self._Cfg())
-        self.assertIsNotNone(m)
-        self.assertLess(m["low"], m["mid"])
-        self.assertLess(m["mid"], m["high"])
-        self.assertIn("基准价", m["breakdown"])
 
-    def test_expected_price_needs_rate(self):
-        self.assertIsNone(expected_price(0, "GBP", self._Cfg()))
-        self.assertIsNone(expected_price(109.0, "GBP", None))
 
-    def test_edition_signature_distinguishes_language(self):
-        self.assertNotEqual(
-            edition_signature("WARHAMMER 40K: CORE RULES (CHINESE)"),
-            edition_signature("WARHAMMER 40K: CORE RULES 11TH EDITION (ENG)"),
-        )
 
-    def test_edition_signature_matches_same_edition(self):
-        self.assertEqual(
-            edition_signature("ARMAGEDDON BATTALION: DEATHWATCH"),
-            edition_signature("ARMAGEDDON BATTALION: DEATHWATCH"),
-        )
 
 
 class TestFeedbackToken(unittest.TestCase):

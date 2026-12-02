@@ -1,4 +1,4 @@
-﻿"""SQLite 数据访问层。"""
+"""SQLite 数据访问层。"""
 from __future__ import annotations
 
 import json
@@ -633,8 +633,7 @@ class Database:
     def pushed_today(self, push_date: str) -> bool:
         """当日是否已有任意一条成功送达。
 
-        幂等判定不应该只看槽 1：仅商品日、纯价格日都可能只写槽 5 而不写槽 1
-        （核查报告 BUG-22）。
+        幂等判定不应该只看槽 1：任何一天都可能只写了后面的槽（核查报告 BUG-22）。
         """
         row = self.conn.execute(
             "SELECT 1 FROM pushes WHERE push_date=? AND delivery_ok=1 LIMIT 1", (push_date,)

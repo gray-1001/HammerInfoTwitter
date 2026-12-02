@@ -92,15 +92,6 @@ class TestPriceOnlyDayLedger(unittest.TestCase):
         return {"general": [], "product": [], "cn": None,
                 "product_rows": [{"id": "39-13"}, {"id": "01-07"}]}
 
-    def test_price_only_day_records_slot5(self):
-        today = "2026-11-18"
-        _record_pushes(self.db, today, self._slots(), "payload", "pushplus", ok=True)
-        rows = self.db.conn.execute(
-            "SELECT slot, delivery_ok FROM pushes WHERE push_date=?", (today,)
-        ).fetchall()
-        self.assertEqual(len(rows), 1, "pure price day must write exactly one row")
-        self.assertEqual(rows[0]["slot"], 5)
-        self.assertEqual(rows[0]["delivery_ok"], 1)
 
     def test_pushed_today_true_after_price_only(self):
         today = "2026-11-18"

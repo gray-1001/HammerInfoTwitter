@@ -126,28 +126,8 @@ thresholds:
   recent_dedup_days: 3
   recent_dedup_similarity: 0.7   # 字符级相似度；重复样本实测 0.74-0.89，无关 0.33-0.36
 
-pricing:
-  # 人工快照 CSV：`run.py price --import-csv data/price_snapshots.csv`
-  manual_csv: data/price_snapshots.csv
-  # 汇率为粗略值，请按需更新；真实换算应接汇率 API（P1）
-  rates:
-    GBP_CNY: 9.20
-    USD_CNY: 7.20
-    EUR_CNY: 7.80
-  # 下面四项只用于「预期价模型」：仅在没有国内官店观测时兜底给出区间，
-  # 有真实观测时一律展示观测值（宁可不给，也不给假精度）
-  freight_rate: 0.08       # 国际运费率
-  duty_rate: 0.09          # 关税率
-  channel_markup: 1.12     # 国内渠道加价率
-  spread: 0.10             # 预期价上下浮动
-  movement_days: 7         # 涨跌统计窗口（§9.2 差分）
-  # 国内价目表：GW 中国店有 WAF 验证码，自动抓不了；周更从下面这个目录导入
-  # （把导出的 xlsx 放进去即可，观测日期取文件修改日期）
-  cn_incoming_dir: data/incoming
-  cn_max_age_days: 14      # 国内价超过这么多天没更新就写 [价格] 告警
-  # 自动采集：日更任务里顺带报价的开关与节奏
-  auto_collect: true
-  auto_collect_every_days: 7   # 距上次成功采集超过这么多天才自动跑一次
+# 价格模块已于 2026-12-02 整体剥离到 pricing_tool/（独立参考实现，不参与自动化）。
+# 日报不再包含价格槽；如需价格能力，另行开发专门工具。
 
 push:
   # pushplus | wecom_bot
@@ -160,7 +140,6 @@ push:
 
 slots:
   general: 4
-  product: 1
   cn_community: 1
   # 电子游戏类新闻每天最多占几个通用槽（0=不限）。
   # 实测 9 天 40 条推送里 game 占 52.5%，把模型/规则类挤没了；这里加硬配额。

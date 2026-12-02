@@ -71,29 +71,6 @@ AGGREGATOR_DOMAINS = {
 # 否则同一批候选在两级阶梯里会算出不同的排序（N-12）。
 DECAY_PER_DAY = 0.92
 
-# 槽 5 只收「商品信息」：新品、预售、复刻、降价。
-# 设计 §9.1 的 SKU 范围涵盖 boxed / codex / mini / book / paint，
-# 所以不能只认 event_type=mini（核查报告 BUG-28）。
-PRODUCT_HINTS = (
-    "预售", "预购", "开订", "发售", "上市", "新品", "上新", "复刻", "降价", "折扣",
-    "pre-order", "preorder", "pre order", "new model", "new kit", "new box",
-    "revealed", "made to order", "battleforce", "release",
-)
-
-# 强商品信号：即便模型把事件判成 other，只要命中这些词也认为是商品信息
-PRODUCT_STRONG_HINTS = (
-    "预售", "预购", "开订", "pre-order", "preorder", "made to order",
-    "battleforce", "new kit", "new model", "复刻", "降价", "发售",
-)
-
-# 反向信号：涂装分享、评测、战报、教程都不是「商品快讯」
-PRODUCT_NEGATIVE_HINTS = (
-    "涂装", "教程", "评测", "战报", "同人", "梗图", "盲盒开箱",
-    "review", "how to", "guide", "tutorial", "battle report", "painting",
-)
-
-PRODUCT_EVENT_TYPES = ("mini", "novel", "rules")
-
 # 电子游戏内容的判定补充。分类器偶尔把游戏新闻标成 rules/other
 # （12-01 的 Darktide 就被标成 rules），只按 event_type 做配额会被绕过。
 # 这里只放"专指电子游戏"的词，避免把模型新闻里的 Space Marine 也误伤。
@@ -114,22 +91,6 @@ def is_game_like(story: dict[str, Any]) -> bool:
         return True
     blob = f"{story.get('title_zh') or ''} {story.get('canonical_title') or ''}".lower()
     return any(hint in blob for hint in GAME_HINTS)
-
-
-def is_product_item(story: dict[str, Any]) -> bool:
-    """槽 5 的入选判定。
-
-    设计 §9.1 的商品范围是 boxed/codex/mini/book/paint，比 "mini" 更宽，
-    因此改为「事件类型 + 强商品词 + 反向词排除 + 可行动性」四条件。
-    """
-    blob = f"{story.get('title_zh') or ''} {story.get('canonical_title') or ''}".lower()
-    if any(bad in blob for bad in PRODUCT_NEGATIVE_HINTS):
-        return False
-    if float(story.get("actionability_raw") or 0) < 3:
-        return False
-    if story.get("event_type") in PRODUCT_EVENT_TYPES and any(h in blob for h in PRODUCT_HINTS):
-        return True
-    return any(h in blob for h in PRODUCT_STRONG_HINTS)
 
 
 def normalize_title(title: str) -> str:
@@ -1142,7 +1103,6 @@ def select_slots(
     max_game = int((cfg.get("slots", {}) or {}).get("max_game", 0) or 0)
     # 槽位数量走配置，不再硬编码 4/1/1（config.slots.* 以前是死配置，BUG-47）
     general_slots = max(1, int(cfg.get("slots.general", 4)))
-    product_slots = max(0, int(cfg.get("slots.product", 1)))
     cn_slots = max(0, int(cfg.get("slots.cn_community", 1)))
 
     now = datetime.now(CST)
@@ -1366,19 +1326,8 @@ def select_slots(
     if len(selected) < general_slots and mode == "normal":
         mode = "sparse" if selected else "empty"
 
-    # 槽 5：模型商品表（P0 无价格数据，用 mini 类事件构成）
-    # 必须排除已进通用槽的条目，否则同一条会在 ③④ 和 ⑤ 重复出现
-    selected_ids = {x["id"] for x in selected}
-    product_items = [
-        s for s in fresh
-        if s["id"] not in pushed_ids
-        and s["id"] not in selected_ids
-        and is_product_item(s)
-    ]
-    product_items.sort(key=tie_break_key)
-    product = product_items[:product_slots]
-
     # 槽 6：中文社区（§7.3 独立卡 + 更宽的时间窗）
+    selected_ids = {x["id"] for x in selected}
     cn_mag_min = float(thresholds.get("cn_min_magnitude", 2))
     cn_candidates = []
     seen_cn: set[str] = set()
@@ -1426,19 +1375,9 @@ def select_slots(
                      "改用次选" if alt is not None else "本次跳过")
             cn_slot = alt
 
-    # 槽 5 为空但商品类新闻已在通识槽里时，给出交叉引用而不是重复列出
-    product_refs: list[int] = []
-    if not product:
-        product_refs = [
-            idx for idx, item in enumerate(picked_general, 1)
-            if item.get("event_type") == "mini"
-        ]
-
     return {
         "mode": mode,
         "general": picked_general,
-        "product": product,
-        "product_refs": product_refs,
         "cn": cn_slot,
         "stats": {
             "fresh": len(fresh),

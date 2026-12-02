@@ -180,54 +180,11 @@ def build_push_text(
             parts.append(f"（今日仅 {len(general)} 条达标，其余为低价值信息）")
 
         parts.append("")
-        product_rows = slots.get("product_rows") or []
-        if product_rows:
-            as_of = max((r.get("data_date") or "" for r in product_rows), default="")
-            moved = any(r.get("change_pct") is not None for r in product_rows)
-            head = "⑤ 模型价格速览"
-            if as_of:
-                head += f"（数据日 {as_of}"
-                head += "）" if moved else " · 暂无变动）"
-            parts.append(head)
-            for row in product_rows[:3]:
-                line = f"   {_clip(row.get('name_zh') or row.get('name') or '', 24)}"
-                if row.get("official"):
-                    line += f" {row['official']}"
-                if row.get("cn_official"):
-                    line += f" / 国内 {row['cn_official']}"
-                elif row.get("expected"):
-                    line += f" / 预期 {row['expected']}"
-                if row.get("observed"):
-                    line += f" / 最低 {_clip(row['observed'], 18)}"
-                if row.get("change"):
-                    line += f"（{row['change']}）"
-                parts.append(line)
-            stale = max((int(r.get("stale_days") or 0) for r in product_rows), default=0)
-            if stale > 7:
-                parts.append(f"   ⚠ 价格数据已 {stale} 天未更新")
-            # 国内街价（闲鱼/淘宝）与海外价是两条独立数据源，要分别提示：
-            # 海外价每天有、街价可能两周不动（P2-2）。
-            street_days = _street_stale_days(slots.get("price_coverage") or {})
-            if street_days > 7:
-                parts.append(f"   ⚠ 国内街价（闲鱼/淘宝）已 {street_days} 天未更新")
-        elif product:
-            # 与另外两处标题保持一致：台账以前记「本周模型快讯」，正文却是「模型价格速览」（P2-5）
-            parts.append(f"⑤ 模型价格速览（{len(product)} 项）")
-            for p in product[:3]:
-                parts.append(f"   {_clip(p.get('title_zh') or p.get('canonical_title') or '', 32)}")
-        elif slots.get("product_refs"):
-            marks = "、".join(
-                CIRCLED[i - 1] if 0 < i <= len(CIRCLED) else str(i)
-                for i in slots["product_refs"]
-            )
-            parts.append(f"⑤ 模型价格：见 {marks}")
-        else:
-            parts.append("⑤ 价格数据暂缺（采集未运行或抓取失败）。")
 
         if cn:
             age = float(cn.get("age_days") or 0)
             parts.append("")
-            parts.append(f"⑥ 【中文社区】{_clip(cn.get('title_zh') or cn.get('canonical_title') or '', 30)}")
+            parts.append(f"⑤ 【中文社区】{_clip(cn.get('title_zh') or cn.get('canonical_title') or '', 30)}")
             if cn.get("cn_score") is not None:
                 parts.append(f"   （社区分 {cn['cn_score']}，与上面几槽口径不同）")
             if age >= 1:
@@ -337,65 +294,13 @@ def build_push_html(
         block.append("</div>")
         parts.append("".join(block))
 
-    # 槽 5
-    parts.append('<hr style="border:none;border-top:1px solid #e5e5e5;margin:16px 0 10px">')
-    if product_rows:
-        as_of = max((r.get("data_date") or "" for r in product_rows), default="")
-        moved = any(r.get("change_pct") is not None for r in product_rows)
-        head = "⑤ 模型价格速览"
-        if as_of:
-            head += f'<span style="color:#999;font-size:12px">（数据日 {esc(as_of)}'
-            head += " · 暂无变动）</span>" if not moved else "）</span>"
-        parts.append(f'<b style="font-size:14px">{head}</b>')
-        for row in product_rows[:3]:
-            # 中文名优先：1745 个商品现在都有译名，读者不该再看到全英文货名
-            name = esc(_clip(row.get("name_zh") or row.get("name") or "", 26))
-            official = esc(row.get("official") or "")
-            cn_official = esc(row.get("cn_official") or "")
-            expected = esc(row.get("expected") or "")
-            observed = esc(row.get("observed") or "")
-            change = esc(row.get("change") or "")
-            line = f'<div style="font-size:13px;color:#333;margin-top:4px">{name}'
-            if official:
-                line += f' <span style="color:#999">海外 {official}</span>'
-            if cn_official:
-                line += f' <span style="color:#c0392b">国内官店 {cn_official}</span>'
-            elif expected:
-                line += f' <span style="color:#c0392b">预期 {expected}</span>'
-            if observed:
-                line += f' <span style="color:#2f6fb5">最低 {observed}</span>'
-            if change:
-                line += f' <span style="color:#1a7f4b">{change}</span>'
-            line += "</div>"
-            parts.append(line)
-        stale = max((int(r.get("stale_days") or 0) for r in product_rows), default=0)
-        if stale > 7:
-            parts.append(
-                f'<div style="color:#b5761a;font-size:12px;margin-top:4px">'
-                f"⚠ 价格数据已 {stale} 天未更新</div>"
-            )
-    elif product:
-        parts.append(f'<b style="font-size:14px">⑤ 模型价格速览（{len(product)} 项）</b>')
-        for p in product[:3]:
-            parts.append(
-                f'<div style="font-size:13px;color:#333;margin-top:4px">'
-                f'{esc(_clip(p.get("title_zh") or p.get("canonical_title") or "", 30))}</div>'
-            )
-    elif slots.get("product_refs"):
-        marks = "、".join(
-            CIRCLED[i - 1] if 0 < i <= len(CIRCLED) else str(i) for i in slots["product_refs"]
-        )
-        parts.append(f'<span style="font-size:13px;color:#666">⑤ 模型价格：见 {marks}</span>')
-    else:
-        parts.append('<span style="font-size:13px;color:#666">⑤ 本周模型市场无重大变动</span>')
-
     # 槽 6
     if cn:
         age = float(cn.get("age_days") or 0)
         age_tag = f'<span style="color:#b5761a;font-size:12px"> · {age:.0f} 天前</span>' if age >= 1 else ""
         parts.append('<hr style="border:none;border-top:1px solid #e5e5e5;margin:14px 0 10px">')
         parts.append(
-            f'<b style="font-size:14px">⑥ 【中文社区】</b>'
+            f'<b style="font-size:14px">⑤ 【中文社区】</b>'
             f'<b style="font-size:14px;color:#111">{esc(_clip(cn.get("title_zh") or cn.get("canonical_title") or "", 34))}</b><br>'
             f'<span style="color:#999;font-size:12px">社区分 {cn.get("cn_score") or cn.get("importance_total", 0)}'
             f'（与普通槽评分卡不同，不直接可比）</span>'
@@ -465,17 +370,6 @@ def build_push_message(
     if content_type == "html":
         return build_push_html(slots, date, report_url, max_bytes)
     return build_push_text(slots, date, report_url, max_bytes, allow_split=allow_split)
-
-
-def _street_stale_days(coverage: dict[str, Any]) -> int:
-    """国内街价距今多少天（没有街价数据返回 0，不提示）。"""
-    last = str(coverage.get("street_last_date") or "")[:10]
-    if not last:
-        return 0
-    try:
-        return max(0, (datetime.now(CST).date() - date.fromisoformat(last)).days)
-    except ValueError:
-        return 0
 
 
 def _dedupe_date_range(text: str) -> str:
@@ -581,11 +475,6 @@ def build_report(
         threshold=round(effective_threshold, 0),
         rules_mode=not llm_enabled,
         general=[enrich(x) for x in slots.get("general") or []],
-        product=[enrich(x) for x in slots.get("product") or []],
-        product_rows=slots.get("product_rows") or [],
-        street_stale_days=_street_stale_days(slots.get("price_coverage") or {}),
-        product_refs=slots.get("product_refs") or [],
-        price_coverage=slots.get("price_coverage") or {},
         cn=enrich(slots["cn"]) if slots.get("cn") else None,
         stats=slots.get("stats", {}),
         run_stats=run_stats,

@@ -24,14 +24,6 @@ from infotwitter.pipeline import (  # noqa: E402
     select_slots,
     token_set,
 )
-from infotwitter.pricing import (  # noqa: E402
-    classify_category,
-    classify_line,
-    clean_query,
-    query_variants,
-    render_summary,
-    to_cny,
-)
 from infotwitter.render import build_push_text  # noqa: E402
 
 
@@ -121,43 +113,6 @@ class TestTextHelpers(unittest.TestCase):
     def test_jaccard_bounds(self):
         self.assertEqual(jaccard({"a", "b"}, {"a", "b"}), 1.0)
         self.assertEqual(jaccard(set(), {"a"}), 0.0)
-
-
-class TestPricing(unittest.TestCase):
-    def test_to_cny(self):
-        self.assertEqual(to_cny(10, "GBP", {"GBP": 9.2}), 92.0)
-        self.assertIsNone(to_cny(10, "JPY", {"GBP": 9.2}))
-
-    def test_classify_line_40k(self):
-        self.assertEqual(classify_line("ADEPTUS CUSTODES: CUSTODIAN GUARD"), "40k")
-        self.assertEqual(classify_line("CSM: LORD DISCORDANT ON HELSTALKER"), "40k")
-        self.assertEqual(classify_line("A/MILITARUM: ROGAL DORN BATTLE TANK"), "40k")
-
-    def test_classify_line_other_lines(self):
-        self.assertEqual(classify_line("LEGIONS IMPERIALIS: THE HORUS HERESY"), "30k")
-        self.assertEqual(classify_line("Warhammer Age of Sigmar: Skaven"), "aos")
-        self.assertEqual(classify_line("The Old World: Tomb Kings"), "tow")
-
-    def test_classify_category(self):
-        self.assertEqual(classify_category("CODEX: ADEPTUS CUSTODES"), "codex")
-        self.assertEqual(classify_category("COMBAT PATROL: BATTLEZONE"), "terrain")
-        self.assertEqual(classify_category("B/Z STC HAB-BUNKER"), "terrain")
-        self.assertEqual(classify_category("BASE PAINT SET"), "paint")
-        self.assertEqual(classify_category("BLACK LIBRARY NOVEL"), "book")
-
-    def test_clean_query_strips_language_marker(self):
-        self.assertEqual(clean_query("WARHAMMER 40000: INTRODUCTORY SET (CHN)"),
-                         "warhammer 40000 introductory set")
-
-    def test_query_variants_shortens(self):
-        variants = query_variants("WARHAMMER 40000: INTRODUCTORY SET (CHN)")
-        self.assertGreaterEqual(len(variants), 2)
-        self.assertIn("introductory set", variants)
-        # 变体应当由长到短、互不重复
-        self.assertEqual(len(variants), len(set(variants)))
-
-    def test_render_summary_empty(self):
-        self.assertIn("没有匹配", render_summary([]))
 
 
 class TestClustering(unittest.TestCase):
@@ -504,19 +459,12 @@ class TestPushText(unittest.TestCase):
         text = build_push_text(self._slots(4), "2026-11-17", "http://x")
         for mark in "①②③④":
             self.assertIn(mark, text)
-        self.assertIn("⑤", text)
+        # 价格槽已于 2026-12-02 剥离，正文不应再出现 ⑤
+        self.assertNotIn("⑤", text)
 
     def test_sparse_notice(self):
         text = build_push_text(self._slots(2), "2026-11-17", "http://x")
         self.assertIn("仅 2 条达标", text)
-
-    def test_product_rows_render_prices(self):
-        slots = self._slots(0)
-        slots["product_rows"] = [{"name": "Test Kit", "official": "£35", "expected": "¥380-460"}]
-        text = build_push_text(slots, "2026-11-17", "http://x")
-        self.assertIn("£35", text)
-        self.assertIn("¥380-460", text)
-
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

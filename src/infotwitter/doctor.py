@@ -195,7 +195,7 @@ def _check_db(cfg: Config) -> Check:
     try:
         db = Database(cfg.db_path)
         stats = {}
-        for table in ("raw_docs", "stories", "pushes", "claims", "products", "price_points"):
+        for table in ("raw_docs", "stories", "pushes", "claims"):
             try:
                 stats[table] = db.conn.execute(f"SELECT COUNT(*) c FROM {table}").fetchone()["c"]
             except sqlite3.Error:
@@ -383,8 +383,6 @@ def run_checks(cfg: Config, probe_push: bool = False) -> list[Check]:
         _check_push_state(cfg),
         _check_sources(cfg),
         _check_task(str(cfg.get("app.task_name", "InfoTwitter-Daily"))),
-        # 每周新品任务没注册不影响日更，所以缺了只提示不报错
-        _check_task(str(cfg.get("pricing.weekly_task_name", "InfoTwitter-Price-Weekly"))),
     ]
 
 

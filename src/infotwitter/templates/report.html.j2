@@ -125,66 +125,10 @@
   </div>
   {% endfor %}
 
-  {% if product_rows %}
-  <div class="slot">
-    <div class="slot-head"><span class="num">5</span><span class="title">模型价格速览</span></div>
-    <div class="meta">
-      海外价 = 英国零售价观测值；国内官店 = GW 中国建议零售价；预期价 = 模型推算（仅无官店观测时给出）；国内最低 = ≥2 个渠道时的最低观测
-      {% set asof = product_rows | map(attribute='data_date') | select | list %}
-      {% if asof %}&nbsp;·&nbsp; 数据日 {{ asof | max }}{% endif %}
-      {% if street_stale_days and street_stale_days > 7 %}&nbsp;·&nbsp; <span style="color:#b5761a">国内街价已 {{ street_stale_days }} 天未更新</span>{% endif %}
-    </div>
-    <div class="table-wrap"><table>
-      <tr><th>商品</th><th>海外价</th><th>国内官店</th><th>预期价</th><th>国内最低</th><th>涨跌</th><th>置信</th></tr>
-      {% for p in product_rows %}
-      <tr>
-        <td>{% set pn = p.name_zh or p.name %}{% set pu = p.url | safe_url %}{% if pu %}<a href="{{ pu }}" target="_blank" rel="noopener">{{ pn }}</a>{% else %}{{ pn }}{% endif %}</td>
-        <td>{{ p.official or '—' }}</td>
-        <td>{{ p.cn_official or '—' }}</td>
-        <td>{{ p.expected or '—' }}</td>
-        <td>{{ p.observed or '—' }}</td>
-        <td>{{ p.change or '—' }}</td>
-        <td>{{ p.confidence or '—' }}</td>
-      </tr>
-      {% endfor %}
-    </table></div>
-    {% if price_coverage %}
-    <div class="meta" style="margin-top:6px">
-      价格覆盖：{{ price_coverage.products }} 个商品中，{{ price_coverage.with_street }} 个有国内渠道价、
-      {{ price_coverage.with_overseas }} 个有海外价；历史观测 {{ price_coverage.dates }} 天
-      （{{ price_coverage.first_date or '—' }} ~ {{ price_coverage.last_date or '—' }}）
-      {% if price_coverage.dates < 2 %}<br>⚠ 只有一天的观测，所以「涨跌」暂时无法计算{% endif %}
-      {% if price_coverage.with_street < 10 %}<br>⚠ 渠道价样本很少，下表多数商品只能给出官方价{% endif %}
-    </div>
-    {% endif %}
-  </div>
-  {% elif product %}
-  <div class="slot">
-    <div class="slot-head"><span class="num">5</span><span class="title">模型价格速览</span></div>
-    <div class="meta">新品与预购动态（价格数据待接入）</div>
-    <div class="table-wrap"><table>
-      <tr><th>商品</th><th>类型</th><th>分数</th><th>来源</th></tr>
-      {% for p in product %}
-      <tr>
-        <td>{% set pu2 = p.primary_url | safe_url %}{% if pu2 %}<a href="{{ pu2 }}" target="_blank" rel="noopener">{{ p.title_zh or p.canonical_title }}</a>{% else %}{{ p.title_zh or p.canonical_title }}{% endif %}</td>
-        <td>{{ p.category }}</td>
-        <td>{{ p.importance_total }}</td>
-        <td>{{ p.source_labels | join(', ') }}</td>
-      </tr>
-      {% endfor %}
-    </table></div>
-  </div>
-  {% else %}
-  <div class="slot">
-    <div class="slot-head"><span class="num">5</span><span class="title">模型价格速览</span></div>
-    <div class="empty">{% if product_refs %}模型价格速览见第 {{ product_refs | join("、") }} 条。{% else %}本周模型市场无重大变动。{% endif %}</div>
-  </div>
-  {% endif %}
-
   {% if cn %}
   <div class="slot">
     <div class="slot-head">
-      <span class="num">6</span>
+      <span class="num">5</span>
       <span class="title">{{ cn.title_zh or cn.canonical_title }}</span>
     </div>
     <div class="meta">

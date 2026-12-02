@@ -116,7 +116,10 @@ CREATE TABLE IF NOT EXISTS rubrics (
 -- 它们被 products / price_points 取代（价格模块定稿后一直为空表），
 -- 保留只会让人以为还有两套商品数据。
 
--- ---------- 商品主表（价格模块）----------
+-- ---------- 商品主表（价格模块，已于 2026-12-02 剥离）----------
+-- 价格模块整体移到了 pricing_tool/（冻结参考）。下面四张表（products /
+-- overseas_catalog / price_points / price_runs）只为历史数据与新工具保留，
+-- 核心日报不再读写；新建库时留着不影响运行，不需要可直接删掉这一段。
 CREATE TABLE IF NOT EXISTS products (
     id            TEXT PRIMARY KEY,       -- GW 货号，如 39-13
     name_en       TEXT NOT NULL,

@@ -102,11 +102,6 @@ class TestPushRows(unittest.TestCase):
     def tearDown(self):
         self.db.close()
 
-    def test_price_only_produces_slot5(self):
-        rows, _ = _push_rows(self.db, "2026-11-18",
-                             {"general": [], "product": [], "cn": None,
-                              "product_rows": [{"id": "39-13"}]}, "p", "pushplus")
-        self.assertEqual([r["slot"] for r in rows], [5])
 
     def test_nothing_still_produces_placeholder(self):
         rows, _ = _push_rows(self.db, "2026-11-18",
