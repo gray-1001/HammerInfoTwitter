@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """周更编排的终态与告警（S-01 / S-02 / S-03）。
 
 2026-11-30 那次：进程在 09:56 被 Ctrl+C 杀掉，price_runs 里连一行都没有，
@@ -30,6 +30,10 @@ class _Cfg:
     def __init__(self, db_path: Path, log_dir: Path) -> None:
         self.db_path = db_path
         self.log_dir = log_dir
+        self._d = {"pricing.cn_max_age_days": 10 ** 9}
+
+    def get(self, key, default=None):
+        return self._d.get(key, default)
 
 
 class WeeklyStateMachineTest(unittest.TestCase):

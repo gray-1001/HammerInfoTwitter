@@ -103,9 +103,25 @@ def _snapshot(db: Database) -> dict[str, int]:
     }
 
 
+def _cn_price_age_days(db: Database) -> int:
+    """国内官店价距今天数（用于陈旧告警）。"""
+    from datetime import date
+
+    row = db.conn.execute(
+        "SELECT MAX(observed_at) FROM price_points WHERE channel='cn_official'"
+    ).fetchone()
+    last = str(row[0] or "")[:10]
+    if not last:
+        return 10 ** 6
+    try:
+        return (date.today() - date.fromisoformat(last)).days
+    except ValueError:
+        return 10 ** 6
+
+
 def run_update(db: Database, cfg: object, args: argparse.Namespace,
                step: object = run) -> dict[str, object]:
-    """执行五步流水线，返回 stats（不写 price_runs，由 main 统一收口）。"""
+    """执行六步流水线，返回 stats（不写 price_runs，由 main 统一收口）。"""
     since = (datetime.now(CST) - timedelta(days=args.days)).replace(microsecond=0).isoformat()
     before = _snapshot(db)
     stats: dict[str, object] = {
@@ -137,11 +153,21 @@ def run_update(db: Database, cfg: object, args: argparse.Namespace,
         "translate_products.py", "--batch", "20", "--workers", "2")
     # 5) 匹配 + 写价格点
     stats["steps"]["match"] = step("match_catalog.py", "--write-points")
+    # 6) 国内价目表（官网有 WAF 验证码抓不了，改成「放表即导入」）
+    stats["steps"]["cn_import"] = step("import_gw_cn.py")
 
     after = _snapshot(db)
     stats["after"] = after
     stats["finished"] = now_iso()
     stats["delta"] = {k: after[k] - before[k] for k in after}
+
+    # 国内价陈旧检查：没有新价目表时，这里必须让"半个月没更新"可见
+    cn_age = _cn_price_age_days(db)
+    stats["cn_price_age_days"] = cn_age
+    max_age = int(cfg.get("pricing.cn_max_age_days", 14) or 14)
+    if cn_age > max_age:
+        stats["cn_stale"] = True
+        print(f"  ⚠ 国内官店价已 {cn_age} 天未更新（阈值 {max_age} 天）")
 
     print("\n=== 本轮结果 ===")
     print(f"  目录   {before['catalog']:>6} → {after['catalog']:>6}（{stats['delta']['catalog']:+}）")
@@ -250,6 +276,14 @@ def main(argv: list[str] | None = None) -> int:
                 f"每周价格更新未完成（{status}）：{detail}；"
                 f"目录 {before.get('catalog', '?')}→{after.get('catalog', '?')}，"
                 f"有价 {before.get('priced', '?')}→{after.get('priced', '?')}",
+            )
+        elif stats.get("cn_stale"):
+            # 周更本身成功，但国内价没更新——这条必须单独可见，
+            # 否则"国内价半个月不动"永远不会有人发现。
+            _write_alert(
+                cfg.log_dir,
+                f"国内官店价已 {stats.get('cn_price_age_days')} 天未更新："
+                f"把新的 GW 价目表（xlsx）放进 data/incoming/，下次周更会自动导入",
             )
         log_fh.close()
 

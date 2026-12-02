@@ -1,4 +1,4 @@
-﻿# 战锤信息日报 · 运行配置
+# 战锤信息日报 · 运行配置
 # 修改后无需改代码，重启任务即可生效
 # 每一项都真的被代码读取；改完可以用 `run.py doctor` 自检
 
@@ -141,6 +141,10 @@ pricing:
   channel_markup: 1.12     # 国内渠道加价率
   spread: 0.10             # 预期价上下浮动
   movement_days: 7         # 涨跌统计窗口（§9.2 差分）
+  # 国内价目表：GW 中国店有 WAF 验证码，自动抓不了；周更从下面这个目录导入
+  # （把导出的 xlsx 放进去即可，观测日期取文件修改日期）
+  cn_incoming_dir: data/incoming
+  cn_max_age_days: 14      # 国内价超过这么多天没更新就写 [价格] 告警
   # 自动采集：日更任务里顺带报价的开关与节奏
   auto_collect: true
   auto_collect_every_days: 7   # 距上次成功采集超过这么多天才自动跑一次
