@@ -1,4 +1,4 @@
-﻿"""命令行入口。"""
+"""命令行入口。"""
 from __future__ import annotations
 
 import argparse
@@ -535,6 +535,14 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # pythonw 下 sys.stdout/stderr 是 None：任务计划程序用它跑是为了不弹控制台
+    # 窗口（11-30 周更就是被 Ctrl+C 杀掉的）。这里兜底到 devnull，
+    # 否则 cmd_run 末尾的 print(json) 会直接抛 AttributeError。
+    if sys.stdout is None:
+        sys.stdout = open("nul", "w", encoding="utf-8")  # noqa: SIM115
+    if sys.stderr is None:
+        sys.stderr = sys.stdout
+
     parser = build_parser()
     args = parser.parse_args(argv)
 

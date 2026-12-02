@@ -89,7 +89,7 @@ def run_daily(
         log.error("已有另一个运行实例在进行，本次退出：%s", exc)
         # 锁冲突必须能被运维发现：退出码非 0 + 告警，否则任务计划程序永远显示成功（P1-6）
         _write_alert(cfg, datetime.now(CST).date().isoformat(),
-                     f"运行锁被占用，本次未执行：{exc}")
+                     f"运行锁被占用，本次未执行：{exc}", category="运行")
         return {"status": "locked", "error": str(exc), "push": "locked"}
 
     db = Database(cfg.db_path)
@@ -126,7 +126,7 @@ def run_daily(
             if failed and not docs and len(failed) >= enabled:
                 msg = f"全部 {enabled} 个源采集失败，本次不推送"
                 log.error(msg)
-                _write_alert(cfg, today, msg)
+                _write_alert(cfg, today, msg, category="采集")
                 stats["collect_dead"] = True
             log.info("采集 %d 条，新增 %d 条，失败源 %d 个", len(docs), inserted, len(failed))
 
@@ -171,7 +171,7 @@ def run_daily(
                     msg = (f"正文抓取失败率过高：{fetch_failed}/{requested} 失败"
                            f"（缓存命中 {fetch_stats.get('cached', 0)}）")
                     log.warning(msg)
-                    _write_alert(cfg, today, msg)
+                    _write_alert(cfg, today, msg, category="内容")
             rows = db.recent_raw_docs(analysis_hours)
             if cap:
                 rows = db.limit_title_only_docs(
@@ -345,7 +345,7 @@ def run_daily(
                 msg = (f"发现 {len(stale)} 条上次未确认的在途投递"
                        f"（批次 {stale[0].get('sent_at')}），已标记为失败，本次将继续投递")
                 log.warning(msg)
-                _write_alert(cfg, today, msg)
+                _write_alert(cfg, today, msg, category="运行")
 
         # 当天是否已经投递过（含"在途未确认"）。--force 表示明确要重发，不受此限。
         delivered_today = db.pushed_today(today) or db.pending_today(today)
@@ -462,7 +462,7 @@ def run_daily(
             if not ensure_running(cfg.db_path, cfg.report_dir, report_port):
                 log.error("日报服务未就绪，发出去的链接会打不开，本次不推送")
                 stats["push"] = {"ok": False, "msg": "report server down", "channel": notifier.name}
-                _write_alert(cfg, today, "日报服务未就绪，已跳过推送")
+                _write_alert(cfg, today, "日报服务未就绪，已跳过推送", category="推送")
             else:
                 # 先在台账里占位（状态 2 = 在途），再发送：进程若在"已发送、未记账"
                 # 之间被杀，下次运行能看出"当天有过一次未确认的投递"而不是重发一遍（D-03）
@@ -488,7 +488,7 @@ def run_daily(
                         log.warning("重推失败，站点报告保持原样（未覆盖）")
                 if not ok:
                     log.error("推送失败：%s", msg)
-                    _write_alert(cfg, today, msg)
+                    _write_alert(cfg, today, msg, category="推送")
 
         expired = pruned = 0
         if dry_run:
@@ -521,7 +521,8 @@ def run_daily(
         log.exception("运行失败")
         # 生成阶段的失败（采集全挂、LLM 欠费、模板异常）同样要落告警，
         # 不能只有推送失败才写 alert.log（D-10）
-        _write_alert(cfg, today, f"运行失败：{type(exc).__name__}: {exc}")
+        _write_alert(cfg, today, f"运行失败：{type(exc).__name__}: {exc}",
+                     category="运行")
         db.finish_run(run_id, "error", stats, str(exc))
         raise
     finally:
@@ -586,13 +587,19 @@ def _record_source_stats(db: Any, cfg: Any, docs: list[dict[str, Any]], failed: 
         log.warning("记录源产出统计失败：%s", exc)
 
 
-def _write_alert(cfg: Config, today: str, reason: str) -> None:
-    """推送失败留痕：Windows 任务面板只看退出码，告警必须落到文件。"""
+def _write_alert(cfg: Config, today: str, reason: str, category: str = "运行") -> None:
+    """告警留痕：Windows 任务面板只看退出码，异常必须落到文件。
+
+    category 用来区分告警类别：推送 / 内容 / 采集 / 运行 / 价格。
+    以前所有告警都写死「今日日报推送失败：」，结果 11-30、12-01 明明是正文抓取
+    失败（推送 6/6 全部送达），alert 里却记成"推送失败"，真出推送故障时反而
+    分不清（S-03）。
+    """
     try:
         cfg.log_dir.mkdir(parents=True, exist_ok=True)
         path = cfg.log_dir / "alert.log"
         with path.open("a", encoding="utf-8") as fh:
-            fh.write(f"{now_iso()}\t{today}\t今日日报推送失败：{reason}\n")
+            fh.write(f"{now_iso()}\t{today}\t[{category}] {reason}\n")
     except OSError as exc:  # noqa: BLE001
         log.warning("写告警日志失败：%s", exc)
 

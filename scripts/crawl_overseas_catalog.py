@@ -84,6 +84,17 @@ def main() -> int:
     saved = 0
     pages_done = 0
 
+    # 先落一条 running 记录：进程如果再被信号杀掉（11-30 那种 0xC000013A），
+    # 至少库里能看到"这一轮开始过、没跑完"，而不是什么都没有（S-02）。
+    run_id = None
+    if not args.dry_run:
+        cur = db.conn.execute(
+            "INSERT INTO price_runs (week, started_at, stats, status) VALUES (?,?,?,?)",
+            (_iso_week(), started, '{"crawl_catalog": {"state": "running"}}', "running"),
+        )
+        db.conn.commit()
+        run_id = cur.lastrowid
+
 
     with sync_playwright() as p:
         browser = p.chromium.launch(
@@ -139,6 +150,13 @@ def main() -> int:
         if landing_fail and landing_fail == len(landings):
             # 一个入口都打不开 = 站点不可用，别拿着空结果继续写库
             print("所有入口都失败，判定站点不可用，本次不写库")
+            if run_id is not None:
+                db.conn.execute(
+                    "UPDATE price_runs SET status=?, finished_at=?, stats=? WHERE id=?",
+                    ("failed", now_iso(),
+                     '{"crawl_catalog": {"state": "landing_failed", "pages": 0}}', run_id),
+                )
+                db.conn.commit()
             browser.close()
             db.close()
             return 2
@@ -147,6 +165,8 @@ def main() -> int:
 
         # 2) 逐个分类页抽商品
         pages_failed = 0
+        consecutive_fail = 0
+        aborted = ""
         for i, url in enumerate(subcats, 1):
             path = urlparse(url).path.strip("/")
             try:
@@ -157,8 +177,16 @@ def main() -> int:
                 items = page.evaluate(EXTRACT_JS) or []
             except Exception as exc:  # noqa: BLE001
                 pages_failed += 1
+                consecutive_fail += 1
                 print(f"  [{i}/{len(subcats)}] 失败 {path}: {type(exc).__name__}")
+                # 浏览器崩了以后每页都会抛 TargetClosedError；11-30 就这样白跑了
+                # 300 多页。连续 5 页失败基本可以判定浏览器/站点已不可用，直接中止。
+                if consecutive_fail >= 5:
+                    aborted = f"连续 {consecutive_fail} 页失败，提前中止"
+                    print(f"⚠ {aborted}")
+                    break
                 continue
+            consecutive_fail = 0
             pages_done += 1
             if not args.dry_run and items:
                 ts = now_iso()
@@ -191,21 +219,30 @@ def main() -> int:
     # 11-23 那次 841 页失败 543 页（65%）却仍返回 0，被下游当成"抓取成功"。
     # 这里把「不完整」显式化：>20% 就标记失败，让周更编排与告警能看见。
     status = "ok"
+    if aborted:
+        status = "failed"
+        print(f"⚠ {aborted}")
     if tried and fail_ratio > 0.2:
         status = "failed"
         print(f"⚠ 失败率 {100*fail_ratio:.0f}% 超过 20%，本轮抓取不完整")
     if not args.dry_run:
         import json as _json
 
-        db.conn.execute(
-            "INSERT INTO price_runs (week, started_at, finished_at, stats, status)"
-            " VALUES (?,?,?,?,?)",
-            (_iso_week(), started, now_iso(),
-             _json.dumps({"crawl_catalog": {
-                 "pages": pages_done, "failed_pages": pages_failed,
-                 "fail_ratio": round(fail_ratio, 3), "saved": saved}},
-                 ensure_ascii=False), status),
-        )
+        payload = _json.dumps({"crawl_catalog": {
+            "pages": pages_done, "failed_pages": pages_failed,
+            "fail_ratio": round(fail_ratio, 3), "saved": saved,
+            "aborted": aborted}}, ensure_ascii=False)
+        if run_id is not None:
+            db.conn.execute(
+                "UPDATE price_runs SET status=?, finished_at=?, stats=? WHERE id=?",
+                (status, now_iso(), payload, run_id),
+            )
+        else:
+            db.conn.execute(
+                "INSERT INTO price_runs (week, started_at, finished_at, stats, status)"
+                " VALUES (?,?,?,?,?)",
+                (_iso_week(), started, now_iso(), payload, status),
+            )
         db.conn.commit()
     db.close()
     return 2 if status == "failed" else 0

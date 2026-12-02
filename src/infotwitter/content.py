@@ -311,6 +311,35 @@ def fetch_fulltext(
                         log.debug("浏览器正文 %d 字 %s", len(text), url[:70])
                     if idx % 10 == 0:
                         log.info("浏览器段进度 %d/%d", idx, len(need_browser))
+
+                # 第一次没抓到的再试一轮：站点限流、慢加载、偶发反爬造成的失败，
+                # 隔几秒重试往往能成（11-30 浏览器段 20 篇只成 4 篇）。
+                retried = [it for it in need_browser if it["url"] not in results]
+                if retried and not (deadline_sec and time.time() - t0 > deadline_sec):
+                    log.info("浏览器段重试 %d 篇", len(retried))
+                    page.wait_for_timeout(retry_wait_ms)
+                    for idx, item in enumerate(retried, 1):
+                        if deadline_sec and time.time() - t0 > deadline_sec:
+                            log.warning("浏览器重试超时，剩余 %d 篇放弃", len(retried) - idx + 1)
+                            break
+                        url = item["url"]
+                        try:
+                            if (urlparse(url).hostname or "").lower() == GOOGLE_NEWS_HOST:
+                                text = _resolve_and_fetch(
+                                    page, url, wait_ms, deadline_at=deadline_at,
+                                    dates=dates, resolved=resolved,
+                                )
+                            else:
+                                text = _fetch_one(page, url, wait_ms, retry_wait_ms,
+                                                  deadline_at=deadline_at, dates=dates)
+                        except Exception as exc:  # noqa: BLE001
+                            log.debug("重试失败 %s：%s", url[:60], type(exc).__name__)
+                            text = ""
+                        if text:
+                            results[url] = text[:max_chars] if max_chars else text
+                            browser_ok += 1
+                        if idx % 10 == 0:
+                            log.info("浏览器重试进度 %d/%d", idx, len(retried))
             finally:
                 browser.close()
 
@@ -318,6 +347,15 @@ def fetch_fulltext(
         "正文抓取完成：%d/%d 成功（HTTP %d / 浏览器 %d / 跳过 %d），用时 %.1fs",
         len(results), len(targets), http_ok, browser_ok, skipped, time.time() - t0,
     )
+    # 失败的域名分布：只看总数没法判断是"全网都抓不到"还是某几个站点在拦，
+    # 排查时先看这一行（S-04）。
+    missing = [it["url"] for it in targets if it["url"] not in results]
+    if missing:
+        from collections import Counter
+
+        hosts = Counter((urlparse(u).hostname or "").lower() for u in missing)
+        top = ", ".join(f"{h}×{n}" for h, n in hosts.most_common(5) if h)
+        log.warning("正文抓取失败 %d 篇，域名分布：%s", len(missing), top or "（无域名）")
     return results
 
 
