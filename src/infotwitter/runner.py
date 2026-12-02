@@ -631,7 +631,7 @@ def _push_rows(
         cn = slots["cn"]
         rows.append(
             {
-                "push_date": today, "slot": 6, "story_id": cn["id"],
+                "push_date": today, "slot": 5, "story_id": cn["id"],
                 "title": cn.get("title_zh") or cn.get("canonical_title"),
                 # 槽 6 读者看到的是中文社区卡的分，不是通识分（P2-5）
                 "importance": cn.get("cn_score") if cn.get("cn_score") is not None
