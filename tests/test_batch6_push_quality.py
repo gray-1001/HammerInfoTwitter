@@ -53,19 +53,19 @@ class TestPushRowsLedger(unittest.TestCase):
         return Database(Path(tempfile.mkdtemp()) / "t.db")
 
 
-    def test_slot6_records_cn_score(self):
+    def test_cn_slot_records_cn_score(self):
         db = self._db()
         cn = {"id": "c1", "title_zh": "广州战锤粉", "importance_total": 25.2, "cn_score": 82.5}
         rows, _ = _push_rows(db, "2026-11-18", {"general": [], "cn": cn}, "<p>", "pushplus")
-        slot6 = [r for r in rows if r["slot"] == 6][0]
+        slot6 = [r for r in rows if r["slot"] == 5][0]
         self.assertEqual(slot6["importance"], 82.5, "台账要记读者看到的 82.5，不是通识分 25.2")
         db.close()
 
-    def test_slot6_falls_back_when_no_cn_score(self):
+    def test_cn_slot_falls_back_when_no_cn_score(self):
         db = self._db()
         cn = {"id": "c2", "title_zh": "x", "importance_total": 30.0}
         rows, _ = _push_rows(db, "2026-11-18", {"general": [], "cn": cn}, "<p>", "pushplus")
-        self.assertEqual([r for r in rows if r["slot"] == 6][0]["importance"], 30.0)
+        self.assertEqual([r for r in rows if r["slot"] == 5][0]["importance"], 30.0)
         db.close()
 
 
