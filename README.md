@@ -8,7 +8,7 @@
 ## What is this? (English)
 
 **InfoTwitter** is a self-hosted daily digest for Warhammer news — Warhammer 40,000,
-The Horus Heresy, Age of Sigmar and The Old World. It collects from **46 sources**
+The Horus Heresy, Age of Sigmar and The Old World. It collects from **49 sources**
 (official site, Google News, Reddit, Bilibili, Tieba, NGA, YouTube), extracts
 structured facts with an LLM, scores every story on a six-dimension rubric, and
 pushes a ranked digest to WeChat every day at 11:49.
@@ -20,7 +20,7 @@ plus crash recovery and deduplication across days.
 
 **Highlights**
 
-- **46 sources across 7 adapter types**, English + Chinese (Bilibili / Tieba / NGA)
+- **49 sources across 7 adapter types**, English + Chinese (Bilibili / Tieba / NGA)
 - **LLM extracts, the code scores** — transparent six-dimension rubric (0–100), replayable and tunable
 - **Claim-level verification** — every extracted claim must appear verbatim in the source text, or it is dropped
 - **342 tests**, including a golden-corpus regression snapshot (same input → same clusters/scores)
@@ -118,7 +118,7 @@ push:
 ```
 config/
   config.yaml        运行配置（权重、阈值、窗口、通道）
-  sources.yaml       源注册表（46 个源，含层级与接入方式）
+  sources.yaml       源注册表（49 个源，含层级与接入方式）
 src/infotwitter/
   adapters/          7 类采集适配器：rss / googlenews / browser / bilibili / tieba / nga / reddit
   pipeline.py        聚类（约束式合并）+ 评分卡 + 槽位分配

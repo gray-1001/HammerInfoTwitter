@@ -1,4 +1,4 @@
-﻿# 源注册表
+# 源注册表
 # 依据 2026-11-17 实测可达性编写（本机需经系统代理访问境外站）
 #
 # type:
@@ -81,15 +81,16 @@ sources:
     deep_fetch: true   # 用浏览器抓文章全文
     note: 实测稳定
 
-  - id: spikeybits
-    name: Spikey Bits
+  - id: belloflostsouls
+    name: Bell of Lost Souls
     type: rss
-    url: https://spikeybits.com/feed
+    url: https://www.belloflostsouls.net/feed
     tier: L1
     lang: en
     category: media
     weight: 1.0
     deep_fetch: true   # 用浏览器抓文章全文
+    note: 替代 Spikey Bits（后者 Cloudflare 403，连续失败）
 
   - id: wargamer
     name: Wargamer
@@ -125,6 +126,32 @@ sources:
     hl: en-US
     gl: US
     ceid: "US:en"
+
+  - id: gnews_aos_official
+    name: GoogleNews·AoS 官方
+    type: googlenews
+    query: site:warhammer-community.com "age of sigmar"
+    tier: L0
+    lang: en
+    category: official
+    weight: 1.15
+    hl: en-US
+    gl: US
+    ceid: "US:en"
+    note: AoS 官方新品/预览，补 AoS 源不足
+
+  - id: gnews_tow_official
+    name: GoogleNews·ToW 官方
+    type: googlenews
+    query: site:warhammer-community.com "the old world"
+    tier: L0
+    lang: en
+    category: official
+    weight: 1.15
+    hl: en-US
+    gl: US
+    ceid: "US:en"
+    note: ToW 官方新品/预览
 
   - id: gnews_tow
     name: GoogleNews·The Old World
@@ -321,6 +348,32 @@ sources:
         - "\\blooking for\\b"
         - "\\bshould i\\b"
     note: RSS/JSON 端点已被 Reddit 封禁；改用浏览器渲染 r/WarhammerFantasy/new/，时间戳读取 time 元素
+  - id: reddit_oldworld
+    name: Reddit r/TheOldWorld
+    type: reddit
+    subreddit: TheOldWorld
+    tier: L2
+    lang: en
+    category: community
+    weight: 1.0
+    collect_hours: 168
+    max_items: 30
+    body_lookup: 3
+    min_gap: 10.0
+    filter:
+      min_title_len: 24
+      reject_questions: true
+      reject_suffix: ["?"]
+      reject_regex:
+        - "^i\\b"
+        - "\\bam new\\b"
+        - "\\bmy (first|new|own)\\b"
+        - "\\bwip\\b"
+        - "\\bc&c\\b"
+        - "\\blooking for\\b"
+        - "\\bshould i\\b"
+    note: ToW 社区讨论，补旧世界源不足
+
   - id: reddit_competitive
     name: Reddit r/WarhammerCompetitive
     type: reddit
@@ -457,16 +510,17 @@ sources:
     ceid: "CN:zh-Hans"
 
   # ---------- YouTube：设定/评测类 ----------
-  - id: yt_luetin
-    name: YouTube·Luetin09
+  - id: spruesandbrews
+    name: Sprues & Brews
     type: rss
-    url: https://www.youtube.com/feeds/videos.xml?channel_id=UC8RfCCzWsMgNspTI-GTFenQ
+    url: https://spruesandbrews.com/feed/
     tier: L2
     lang: en
     category: media
-    weight: 0.8
-    collect_hours: 96   # 频道更新频率低，放宽采集窗口
-    note: 设定长视频，偶尔覆盖新版本背景
+    weight: 1.0
+    deep_fetch: true
+    keywords: [warhammer, sigmar, aos, 40k, "the old world", kill team, miniature]
+    note: 替代失效的 Luetin09；AoS/模型评测为主
 
   - id: yt_baldermort
     name: YouTube·Baldermort
@@ -479,16 +533,18 @@ sources:
     collect_hours: 96   # 频道更新频率低，放宽采集窗口
     note: 设定叙事
 
-  - id: yt_oculus
-    name: YouTube·Oculus Imperia
+  - id: ontabletop
+    name: OnTableTop
     type: rss
-    url: https://www.youtube.com/feeds/videos.xml?channel_id=UC8AaO8zkIoxbUp1_p0rl13g
+    url: https://www.ontabletop.com/feed/
     tier: L2
     lang: en
     category: media
-    weight: 0.7
-    collect_hours: 96   # 频道更新频率低，放宽采集窗口
-    note: 设定解读
+    weight: 0.9
+    headers:
+      User-Agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36"
+    keywords: [warhammer, 40k, "40,000", horus, sigmar, "the old world", "legions imperialis", "kill team", "black library"]
+    note: 替代 Oculus Imperia；桌面战棋新闻，常第一时间转发 GW 新品
 
   - id: yt_40ktheories
     name: YouTube·40K Theories
@@ -523,16 +579,18 @@ sources:
     collect_hours: 168   # 频道更新频率低，放宽采集窗口
     note: 涂装与改造
 
-  - id: yt_squad
-    name: YouTube·Squad Tactics
-    type: rss
-    url: https://www.youtube.com/feeds/videos.xml?channel_id=UCNV4HXOc9CzLHV5pQ0dGVig
-    tier: L2
+  - id: gnews_new_releases
+    name: GoogleNews·新品与预售
+    type: googlenews
+    query: warhammer pre-order
+    tier: L0
     lang: en
-    category: community
-    weight: 0.7
-    collect_hours: 168   # 频道更新频率低，放宽采集窗口
-    note: 对战战术
+    category: official
+    weight: 1.15
+    hl: en-US
+    gl: US
+    ceid: "US:en"
+    note: 替代失效的 Squad Tactics；官方新品比二手媒体快半天
 
   # ---------- Google News：更多搜索关键词 ----------
   - id: gnews_killteam
