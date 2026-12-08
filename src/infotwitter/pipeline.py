@@ -1449,7 +1449,8 @@ def select_slots(
             else:
                 picked_general.append(item)
 
-    # 选完后再按破平键统一重排，保证「第 N 条的分数不低于第 N+1 条」这个契约不被破坏
+    # 选完后再按破平键统一重排，保证「第 N 条的分数不低于第 N+1 条」这个契约不被破坏。
+    # 模型保底只影响"进不进"，不影响"排第几"：分数低就排在后面。
     picked_general.sort(key=tie_break_key)
 
     # 评级：当日名次 + 分数下限。

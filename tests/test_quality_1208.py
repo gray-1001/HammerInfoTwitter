@@ -221,3 +221,32 @@ class MiniAlwaysTest(unittest.TestCase):
         ids = [s["id"] for s in slots["general"]]
         self.assertEqual(len(ids), 4)
         self.assertNotIn("old_mini", ids)
+
+class MiniNotAlwaysTopTest(unittest.TestCase):
+    """模型保底不等于置顶：分数低就排在后面。"""
+
+    def setUp(self) -> None:
+        self.cfg = load_config()
+
+    def test_weak_history_mini_goes_last(self):
+        titles = ["Ork rules", "Eldar preview", "Tau update", "Necron lore"]
+        stories = [_story(f"r{i}", titles[i], score=60 - i, event_type="rules")
+                   for i in range(4)]
+        history = [_story("old_mini", "Old model release", score=45,
+                          event_type="mini")]
+        slots = select_slots(stories, self.cfg, set(), [], recent_titles=[],
+                             mini_history=history)
+        ids = [s["id"] for s in slots["general"]]
+        self.assertEqual(len(ids), 4)
+        self.assertEqual(ids[-1], "old_mini", f"低分模型应排最后：{ids}")
+
+    def test_strong_mini_can_be_first(self):
+        titles = ["Ork rules", "Eldar preview", "Tau update", "Necron lore"]
+        stories = [_story(f"r{i}", titles[i], score=50 - i, event_type="rules")
+                   for i in range(4)]
+        history = [_story("big_mini", "Big model release", score=70,
+                          event_type="mini")]
+        slots = select_slots(stories, self.cfg, set(), [], recent_titles=[],
+                             mini_history=history)
+        ids = [s["id"] for s in slots["general"]]
+        self.assertEqual(ids[0], "big_mini", f"最高分模型应排第一：{ids}")
