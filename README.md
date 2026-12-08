@@ -84,6 +84,7 @@ push:
 | `run.py status` | 查看台账与事件状态 |
 | `run.py history --csv out.csv` | 历史推送汇总与导出 |
 | `run.py serve [--host 0.0.0.0]` | 启动日报服务（含反馈接口） |
+| `scripts/resend_today.py` | 把当天已推送的内容按当前模板重发一次（验证新通道/补发） |
 
 ## 无密钥也能用
 
