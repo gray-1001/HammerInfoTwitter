@@ -74,3 +74,12 @@ class ReportLinkSwitchTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class PushPlusFriendTest(unittest.TestCase):
+    def test_to_overrides_topic(self):
+        n = PushPlusNotifier("token-abc", topic="114514", to="friend-xyz")
+        fake = _FakeClient()
+        n._client = fake
+        n.send("标题", "正文")
+        self.assertEqual(fake.payload["to"], "friend-xyz")
+        self.assertNotIn("topic", fake.payload)

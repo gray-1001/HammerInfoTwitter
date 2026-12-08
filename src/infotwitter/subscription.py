@@ -162,6 +162,20 @@ class PushPlusOpenApi:
         self._post("/api/open/topicUser/removeBlacklist",
                    params={"id": int(blacklist_id)})
 
+    def friends(self, page_size: int = 50) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        page = 1
+        while True:
+            data = self._post("/api/open/friend/list",
+                              {"current": page, "pageSize": page_size})
+            chunk = (data or {}).get("list") or []
+            out.extend(chunk)
+            pages = int((data or {}).get("pages") or 1)
+            if page >= pages or not chunk:
+                break
+            page += 1
+        return out
+
     def edit_remark(self, relation_id: int | str, remark: str) -> None:
         self._post("/api/open/topicUser/editRemark",
                    {"id": int(relation_id), "remark": remark[:REMARK_MAX]})
@@ -247,8 +261,15 @@ def pick_candidate(store: Store, *, name: str | None = None,
 
 
 def set_expiry(store: Store, open_id: str, *, days: int | None = None,
-               until: str | None = None, now: date | None = None) -> dict[str, Any]:
+               until: str | None = None, forever: bool = False,
+               now: date | None = None) -> dict[str, Any]:
     today = _today(now)
+    if forever:
+        rec = store.members[open_id]
+        rec["expiresAt"] = ""
+        rec["status"] = "unlimited"
+        store.save()
+        return rec
     if until:
         try:
             expiry = datetime.strptime(until, "%Y-%m-%d").date()
@@ -261,8 +282,59 @@ def set_expiry(store: Store, open_id: str, *, days: int | None = None,
     rec = store.members[open_id]
     rec["expiresAt"] = expiry.isoformat()
     rec["status"] = "active"
+    rec.pop("lastReminder", None)
     store.save()
     return rec
+
+
+def sync_friends(store: Store, api: "PushPlusOpenApi") -> dict[str, int]:
+    """把好友令牌按昵称匹配到订阅人（好友列表没有 openId，只能按昵称对）。"""
+    friends = api.friends()
+    by_name: dict[str, list[dict[str, Any]]] = {}
+    for f in friends:
+        by_name.setdefault((f.get("nickName") or "").strip(), []).append(f)
+    matched = 0
+    ambiguous = 0
+    for rec in store.members.values():
+        name = (rec.get("nickName") or "").strip()
+        cands = by_name.get(name) or []
+        if len(cands) == 1:
+            rec["friendToken"] = cands[0].get("token") or ""
+            matched += 1
+        elif len(cands) > 1:
+            ambiguous += 1
+    store.save()
+    return {"friends": len(friends), "matched": matched,
+            "ambiguous": ambiguous, "unmatched": len(store.members) - matched}
+
+
+def due_soon(store: Store, days: int = 2, now: date | None = None) -> list[dict[str, Any]]:
+    """N 天内到期的成员（当天已提醒过的不重复）。"""
+    today = _today(now)
+    out: list[dict[str, Any]] = []
+    for rec in store.members.values():
+        if rec.get("status") != "active":
+            continue
+        exp = rec.get("expiresAt") or ""
+        if not exp:
+            continue
+        try:
+            expiry = datetime.strptime(exp, "%Y-%m-%d").date()
+        except ValueError:
+            continue
+        left = (expiry - today).days
+        if 0 < left <= days and rec.get("lastReminder") != today.isoformat():
+            out.append({**rec, "daysLeft": left})
+    out.sort(key=lambda r: r["expiresAt"])
+    return out
+
+
+def mark_reminded(store: Store, open_ids: list[str], now: date | None = None) -> None:
+    today = _today(now).isoformat()
+    for open_id in open_ids:
+        if open_id in store.members:
+            store.members[open_id]["lastReminder"] = today
+    store.save()
 
 
 def cleanup(api: PushPlusOpenApi, store: Store, *, topic_code: str,

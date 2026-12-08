@@ -90,8 +90,11 @@ class PushPlusNotifier(Notifier):
         proxy: str | None = None,
         timeout: float = 20.0,
         topic: str = "",
+        to: str = "",
     ):
         self.token = token.strip()
+        # 好友令牌：填了就只发给这个好友（点对点），与 topic 互斥
+        self.to = (to or "").strip()
         self.template = template
         # 群组编码：填了就是"群组推送"（一次发给群内所有订阅者），
         # 不填则是"个人推送"（只发给 token 本人）。token 始终是发送者本人的。
@@ -111,7 +114,9 @@ class PushPlusNotifier(Notifier):
             "content": text,
             "template": self.template,
         }
-        if self.topic:
+        if self.to:
+            payload["to"] = self.to
+        elif self.topic:
             payload["topic"] = self.topic
         try:
             resp = self._client.post(self.API, json=payload)

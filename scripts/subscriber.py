@@ -31,6 +31,7 @@ from infotwitter.subscription import (  # noqa: E402
     pick_candidate,
     set_expiry,
     sync,
+    sync_friends,
     unregistered,
 )
 
@@ -42,6 +43,13 @@ def _deps(cfg):
         str(cfg.get("push.pushplus_secret_key", "") or ""),
     )
     return api, Store.load(store_path), str(cfg.get("push.pushplus_topic", "") or "")
+
+
+def _default_days(cfg) -> int:
+    try:
+        return int(cfg.get("push.subscription_default_days", 14) or 14)
+    except (TypeError, ValueError):
+        return 14
 
 
 def _days_left(rec: dict) -> str:
@@ -70,8 +78,11 @@ def cmd_list(cfg, args) -> int:
         return 0
     print(f"{'昵称':<14}{'加入':<12}{'到期':<12}{'剩余':<8}状态")
     for rec in sorted(store.members.values(), key=lambda r: r.get("joinedAt") or ""):
+        status = rec.get("status", "")
+        expiry = "永久" if status == "unlimited" else (rec.get("expiresAt") or "—")
+        left = "—" if status == "unlimited" else _days_left(rec)
         print(f"{rec.get('nickName',''):<14}{rec.get('joinedAt',''):<12}"
-              f"{rec.get('expiresAt') or '—':<12}{_days_left(rec):<8}{rec.get('status','')}")
+              f"{expiry:<12}{left:<8}{status}")
     return 0
 
 
@@ -94,11 +105,14 @@ def cmd_set(cfg, args) -> int:
     if not picked:
         return 2
     open_id, rec = picked
-    rec = set_expiry(store, open_id, days=args.days, until=args.until)
+    rec = set_expiry(store, open_id, days=args.days or _default_days(cfg),
+                     until=args.until, forever=args.forever)
     try:
         if rec.get("relationId"):
-            api.edit_remark(rec["relationId"], f"到期{rec['expiresAt']}")
-        print(f"已登记：{rec.get('nickName')} 到期 {rec['expiresAt']}")
+            remark = "永久" if rec.get("status") == "unlimited" else f"到期{rec['expiresAt']}"
+            api.edit_remark(rec["relationId"], remark)
+        when = "永久" if rec.get("status") == "unlimited" else f"到期 {rec['expiresAt']}"
+        print(f"已登记：{rec.get('nickName')}  {when}")
     except OpenApiError as exc:
         print(f"本地已登记，但写群备注失败：{exc}")
     return 0
@@ -110,13 +124,14 @@ def cmd_renew(cfg, args) -> int:
     if not picked:
         return 2
     open_id, rec = picked
+    days = args.days or _default_days(cfg)
     base = date.today()
     if rec.get("expiresAt"):
         try:
             base = max(base, datetime.strptime(rec["expiresAt"], "%Y-%m-%d").date())
         except ValueError:
             pass
-    new_expiry = base + timedelta(days=args.days)
+    new_expiry = base + timedelta(days=days)
     rec["expiresAt"] = new_expiry.isoformat()
     rec["status"] = "active"
     store.save()
@@ -133,6 +148,19 @@ def cmd_renew(cfg, args) -> int:
     except OpenApiError as exc:
         print(f"本地已续费，但接口操作失败：{exc}")
     print(f"已续费：{rec.get('nickName')} 到期 {new_expiry.isoformat()}")
+    return 0
+
+
+def cmd_friends(cfg, args) -> int:
+    """拉好友列表，按昵称把好友令牌匹配到订阅人（用于到期私信）。"""
+    api, store, topic = _deps(cfg)
+    sync(api, store, topic)
+    stats = sync_friends(store, api)
+    print(f"好友 {stats['friends']} 人；匹配到订阅人 {stats['matched']}，"
+          f"重名 {stats['ambiguous']}，未匹配 {stats['unmatched']}")
+    for rec in store.members.values():
+        mark = "✓" if rec.get("friendToken") else "✗"
+        print(f"  {mark} {rec.get('nickName','')}  {rec.get('status','')}")
     return 0
 
 
@@ -172,13 +200,16 @@ def cmd_add(cfg, args) -> int:
             return 2
         target = pool[idx - 1] if 0 < idx <= len(pool) else pool[0]
 
-    rec = set_expiry(store, target["openId"], days=args.days, until=args.until)
+    rec = set_expiry(store, target["openId"], days=args.days or _default_days(cfg),
+                     until=args.until, forever=args.forever)
     if rec.get("relationId"):
         try:
-            api.edit_remark(rec["relationId"], f"到期{rec['expiresAt']}")
+            remark = "永久" if rec.get("status") == "unlimited" else f"到期{rec['expiresAt']}"
+            api.edit_remark(rec["relationId"], remark)
         except OpenApiError as exc:
             print(f"本地已登记，但写群备注失败：{exc}")
-    print(f"已登记：{rec.get('nickName')}  到期 {rec['expiresAt']}")
+    when = "永久" if rec.get("status") == "unlimited" else f"到期 {rec['expiresAt']}"
+    print(f"已登记：{rec.get('nickName')}  {when}")
     print("提示：对方需要重新扫码才能收到后续消息的情况只发生在被拉黑后")
     return 0
 
@@ -212,21 +243,25 @@ def main(argv: list[str] | None = None) -> int:
 
     p_set = sub.add_parser("set")
     p_set.add_argument("keyword")
-    p_set.add_argument("--days", type=int)
+    p_set.add_argument("--days", type=int, default=None)
     p_set.add_argument("--until")
+    p_set.add_argument("--forever", action="store_true", help="永久（不设到期日）")
     p_set.set_defaults(func=cmd_set)
 
     p_renew = sub.add_parser("renew")
     p_renew.add_argument("keyword")
-    p_renew.add_argument("--days", type=int, default=30)
+    p_renew.add_argument("--days", type=int, default=None)
     p_renew.set_defaults(func=cmd_renew)
+
+    sub.add_parser("friends").set_defaults(func=cmd_friends)
 
     sub.add_parser("pending").set_defaults(func=cmd_pending)
 
     p_add = sub.add_parser("add")
     p_add.add_argument("--name", help="按昵称匹配（可只写一部分）")
     p_add.add_argument("--last", action="store_true", help="直接取最新加入的未登记成员")
-    p_add.add_argument("--days", type=int, default=30)
+    p_add.add_argument("--days", type=int, default=None)
+    p_add.add_argument("--forever", action="store_true")
     p_add.add_argument("--until")
     p_add.set_defaults(func=cmd_add)
 

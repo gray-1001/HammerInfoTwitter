@@ -13,7 +13,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from infotwitter.subscription import (  # noqa: E402
     Store,
     cleanup,
+    due_soon,
+    sync_friends,
     find_member,
+    mark_reminded,
     pick_candidate,
     set_expiry,
     sync,
@@ -171,3 +174,70 @@ class PickCandidateTest(unittest.TestCase):
 
     def test_ambiguous_returns_none(self):
         self.assertIsNone(pick_candidate(self.store))
+
+class ForeverAndReminderTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.store = Store.load(Path(self.tmp.name) / "s.json")
+        self.store.members = {
+            "owner": {"openId": "owner", "nickName": "Bro", "joinedAt": "2026-12-01",
+                      "expiresAt": "", "status": "unregistered", "relationId": 1},
+            "u1": {"openId": "u1", "nickName": "小明", "joinedAt": "2026-12-01",
+                   "expiresAt": "2026-12-10", "status": "active", "relationId": 2},
+        }
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_forever_set(self):
+        rec = set_expiry(self.store, "owner", forever=True)
+        self.assertEqual(rec["status"], "unlimited")
+        self.assertEqual(rec["expiresAt"], "")
+
+    def test_due_soon(self):
+        soon = due_soon(self.store, days=2, now=date(2026, 12, 8))
+        self.assertEqual([r["openId"] for r in soon], ["u1"])
+        self.assertEqual(soon[0]["daysLeft"], 2)
+
+    def test_due_soon_not_repeated_same_day(self):
+        mark_reminded(self.store, ["u1"], now=date(2026, 12, 8))
+        soon = due_soon(self.store, days=2, now=date(2026, 12, 8))
+        self.assertEqual(soon, [])
+        again = due_soon(self.store, days=2, now=date(2026, 12, 9))
+        self.assertEqual([r["openId"] for r in again], ["u1"])
+
+    def test_unlimited_never_expires(self):
+        set_expiry(self.store, "owner", forever=True)
+        soon = due_soon(self.store, days=30, now=date(2026, 12, 8))
+        self.assertNotIn("owner", [r["openId"] for r in soon])
+
+class SyncFriendsTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.store = Store.load(Path(self.tmp.name) / "s.json")
+        self.store.members = {
+            "o1": {"openId": "o1", "nickName": "小明", "status": "active",
+                   "expiresAt": "2026-12-20", "joinedAt": "2026-12-01"},
+            "o2": {"openId": "o2", "nickName": "阿强", "status": "active",
+                   "expiresAt": "2026-12-21", "joinedAt": "2026-12-02"},
+        }
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_match_by_nickname(self):
+        class Api:
+            def friends(self):
+                return [{"nickName": "小明", "token": "ft-1"}]
+        stats = sync_friends(self.store, Api())
+        self.assertEqual(stats["matched"], 1)
+        self.assertEqual(self.store.members["o1"]["friendToken"], "ft-1")
+        self.assertFalse(self.store.members["o2"].get("friendToken"))
+
+    def test_duplicate_names_ambiguous(self):
+        class Api:
+            def friends(self):
+                return [{"nickName": "小明", "token": "a"}, {"nickName": "小明", "token": "b"}]
+        stats = sync_friends(self.store, Api())
+        self.assertEqual(stats["ambiguous"], 1)
+        self.assertFalse(self.store.members["o1"].get("friendToken"))

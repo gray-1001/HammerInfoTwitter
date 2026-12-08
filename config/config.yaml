@@ -148,6 +148,8 @@ push:
   subscription_enabled: true
   subscription_store: data/subscribers.json
   unregistered_grace_days: 0    # 入群超过 N 天仍未登记到期日的成员，0=不自动清
+  subscription_default_days: 14 # 新用户默认售卖时长
+  subscription_remind_days: 2   # 到期前 N 天单独提醒（发给运营者本人）
   wecom_webhook: ""         # 备选：企业微信群机器人 webhook
   dry_run: false
 
