@@ -3,7 +3,7 @@
     注册 / 卸载「战锤信息日报」的 Windows 定时任务。
 
     会创建一个计划任务 + 一个开机启动项：
-      InfoTwitter-Daily   每日 12:00 运行采集与推送（计划任务）
+      InfoTwitter-Daily   每日 11:49 运行采集与推送（计划任务）
       启动文件夹里的 InfoTwitter-Server.vbs  登录时静默拉起日报页服务
       （推送里的「完整版」链接依赖这个服务）
 
@@ -16,7 +16,7 @@
 param(
     [string]$DailyTask = 'InfoTwitter-Daily',
     [string]$ServerTask = 'InfoTwitter-Server',
-    [string]$At = '12:00',
+    [string]$At = '11:49',
     [switch]$NoServer,
     [switch]$Uninstall
 )
@@ -51,7 +51,7 @@ foreach ($p in @($python, $runner)) {
 $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
 
 # ---------- 每日抓取与推送 ----------
-# 用 pythonw 而不是 python：避免每天 12:00 在桌面弹一个黑框
+# 用 pythonw 而不是 python：避免每天 11:49 在桌面弹一个黑框
 $pythonw = Join-Path $root '.venv\Scripts\pythonw.exe'
 if (-not (Test-Path $pythonw)) { $pythonw = $python }
 $action = New-ScheduledTaskAction -Execute $pythonw -Argument 'run.py run' -WorkingDirectory $root

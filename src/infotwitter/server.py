@@ -145,7 +145,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 def token_ok(token: str, now: datetime | None = None) -> bool:
     """当天或前一天的令牌都接受。
 
-    日报是每天 12:00 生成的静态页。只认"当天"的话，次日 00:00–12:00 之间
+    日报是每天 11:49 生成的静态页。只认"当天"的话，次日 00:00–12:00 之间
     页面上所有反馈按钮都会 403——而提示里写的"请刷新日报页"对静态文件毫无作用（D-04）。
     """
     base = (now or datetime.now(CST)).date()

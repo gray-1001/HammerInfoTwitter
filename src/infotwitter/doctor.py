@@ -340,13 +340,13 @@ def _check_report_url(cfg: Config) -> Check:
     if resp.status_code >= 500:
         return Check("日报页", FAIL, f"{target} 返回 HTTP {resp.status_code}，服务异常")
 
-    # 404：当天日报还没生成（12:00 的任务才写它），这不是死链——
+    # 404：当天日报还没生成（11:49 的任务才写它），这不是死链——
     # 之前这里直接判 FAIL，导致每天上午必然假红（核查报告 A-07）
     latest = _get(f"{base}/latest.html")
     if latest is not None and latest.status_code == 200:
         return Check(
             "日报页", WARN,
-            f"今日日报尚未生成（12:00 任务后才有 {today}.html）；latest.html 可访问（{len(latest.content)} 字节）",
+            f"今日日报尚未生成（11:49 任务后才有 {today}.html）；latest.html 可访问（{len(latest.content)} 字节）",
         )
     return Check(
         "日报页", FAIL,

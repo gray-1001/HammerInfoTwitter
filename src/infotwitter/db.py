@@ -515,8 +515,12 @@ class Database:
             SELECT story_id FROM pushes
             WHERE push_date >= ? AND story_id IS NOT NULL AND delivery_ok = 1
               AND (? IS NULL OR push_date != ?)
+            UNION
+            SELECT story_id FROM pushed_stories
+            WHERE substr(first_pushed_at, 1, 10) >= ?
+              AND (? IS NULL OR push_date != ?)
             """,
-            (since, except_date, except_date),
+            (since, except_date, except_date, since, except_date, except_date),
         )
         return {r["story_id"] for r in rows}
 
@@ -703,6 +707,18 @@ class Database:
                 "UPDATE pushes SET delivery_ok=? WHERE sent_at=? AND delivery_ok=2",
                 (1 if ok else 0, sent_at),
             )
+            # 只有确认送达才记「推过」：失败批次必须能被下次重试捞回来
+            if ok:
+                conn.execute(
+                    """
+                    INSERT INTO pushed_stories (story_id, push_date, title, first_pushed_at)
+                    SELECT story_id, push_date, title, sent_at FROM pushes
+                    WHERE sent_at=? AND delivery_ok=1 AND story_id IS NOT NULL
+                    ON CONFLICT(story_id) DO UPDATE SET
+                        push_date=excluded.push_date, title=excluded.title
+                    """,
+                    (sent_at,),
+                )
         return cur.rowcount
 
     # 在途超时：超过这个时间还停在 2 的行，判定为「进程中途死掉」
@@ -748,8 +764,10 @@ class Database:
         since = (datetime.now(CST) - timedelta(days=days)).date().isoformat()
         rows = self.conn.execute(
             "SELECT DISTINCT title FROM pushes"
-            " WHERE story_id IS NOT NULL AND push_date >= ? AND title IS NOT NULL",
-            (since,),
+            " WHERE story_id IS NOT NULL AND push_date >= ? AND title IS NOT NULL"
+            " UNION SELECT DISTINCT title FROM pushed_stories"
+            " WHERE push_date >= ? AND title IS NOT NULL",
+            (since, since),
         ).fetchall()
         return [str(r["title"]) for r in rows if r["title"]]
     def set_stories_status(self, story_ids: list[str], status: str) -> int:
@@ -789,6 +807,17 @@ class Database:
                     int(push.get("delivery_ok", 1)),
                 ),
             )
+            if push.get("story_id") and int(push.get("delivery_ok", 1)) == 1:
+                conn.execute(
+                    """
+                    INSERT INTO pushed_stories (story_id, push_date, title, first_pushed_at)
+                    VALUES (?,?,?,?)
+                    ON CONFLICT(story_id) DO UPDATE SET
+                        push_date=excluded.push_date, title=excluded.title
+                    """,
+                    (push["story_id"], push["push_date"], push.get("title"),
+                     push.get("sent_at") or now_iso()),
+                )
             return int(cur.lastrowid or 0)
 
     def pushes_on(self, push_date: str) -> list[sqlite3.Row]:

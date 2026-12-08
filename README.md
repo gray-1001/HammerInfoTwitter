@@ -1,6 +1,6 @@
 # 战锤信息日报（InfoTwitter）
 
-每天 12:00 自动采集过去 48 小时的战锤领域情报，经真实性校验与重要性排序后，
+每天 11:49 自动采集过去 48 小时的战锤领域情报，经真实性校验与重要性排序后，
 推送 4 条通识新闻 + 1 条中文社区情报到个人微信。
 
 ---
@@ -11,7 +11,7 @@
 The Horus Heresy, Age of Sigmar and The Old World. It collects from **46 sources**
 (official site, Google News, Reddit, Bilibili, Tieba, NGA, YouTube), extracts
 structured facts with an LLM, scores every story on a six-dimension rubric, and
-pushes a ranked digest to WeChat every day at 12:00.
+pushes a ranked digest to WeChat every day at 11:49.
 
 Unlike the RSS scrapers and Discord bots that dominate this space (all <5 stars),
 this is an end-to-end unattended pipeline: collection → body fetch → LLM extraction →
@@ -149,7 +149,7 @@ logs/                运行日志 + alert.log（推送失败告警）
 
 | 任务 | 时间 | 作用 |
 |---|---|---|
-| `InfoTwitter-Daily` | 每天 12:00 | 采集 → 分析 → 评分 → 推送 → 发布日报页 |
+| `InfoTwitter-Daily` | 每天 11:49 | 采集 → 分析 → 评分 → 推送 → 发布日报页 |
 
 注册方式见 [`scripts/install_task.ps1`](scripts/install_task.ps1)。
 
