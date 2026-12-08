@@ -515,6 +515,36 @@ def run_daily(
         stats["expired"] = expired
         stats["pruned"] = pruned
         db.finish_run(run_id, "ok", stats)
+
+        # ---- 8. 订阅到期清理（可选，失败不影响日报）----
+        if not dry_run and cfg.get("push.subscription_enabled", False):
+            try:
+                from .subscription import PushPlusOpenApi, Store, cleanup as _sub_cleanup
+
+                api = PushPlusOpenApi(
+                    cfg.get("push.pushplus_token", ""),
+                    cfg.get("push.pushplus_secret_key", ""),
+                )
+                store = Store.load(ROOT / cfg.get(
+                    "push.subscription_store", "data/subscribers.json"))
+                res = _sub_cleanup(
+                    api, store,
+                    topic_code=str(cfg.get("push.pushplus_topic", "")),
+                    purge_unregistered_after=int(
+                        cfg.get("push.unregistered_grace_days", 0) or 0),
+                )
+                stats["subscription"] = {
+                    "expired": len(res["expired"]),
+                    "purged": len(res["purged"]),
+                }
+                if res["expired"]:
+                    log.info("订阅清理：移出 %d 个到期成员", len(res["expired"]))
+            except Exception as exc:  # noqa: BLE001
+                log.warning("订阅清理失败（不影响推送）：%s", exc)
+                _write_alert(cfg, today,
+                             f"订阅清理失败：{type(exc).__name__}: {exc}",
+                             category="订阅")
+
         return stats
 
     except Exception as exc:  # noqa: BLE001

@@ -40,3 +40,6 @@ docs/
 # 国内价目表投放目录（业务数据，不入库）
 data/incoming/
 data/*.xlsx
+
+# 订阅名册（含微信昵称/openId，不入库）
+data/subscribers.json

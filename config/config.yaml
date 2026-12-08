@@ -144,6 +144,10 @@ push:
   pushplus_topic: "114514"
   # 群成员打不开局域网地址，没有公网域名前先关掉"完整版"链接
   include_report_link: false
+  # 群组订阅管理：开启后每天日报发完自动清理到期成员（需要开放接口）
+  subscription_enabled: true
+  subscription_store: data/subscribers.json
+  unregistered_grace_days: 0    # 入群超过 N 天仍未登记到期日的成员，0=不自动清
   wecom_webhook: ""         # 备选：企业微信群机器人 webhook
   dry_run: false
 

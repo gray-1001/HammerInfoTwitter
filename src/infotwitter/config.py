@@ -147,6 +147,7 @@ class Config:
         "llm.model": "INFOTWITTER_LLM_MODEL",
         "push.wecom_webhook": "WECOM_WEBHOOK",
         "push.pushplus_token": "PUSHPLUS_TOKEN",
+        "push.pushplus_secret_key": "PUSHPLUS_SECRET_KEY",
     }
 
     def __init__(self, data: dict[str, Any], sources: list[dict[str, Any]]):

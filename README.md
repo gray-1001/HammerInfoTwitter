@@ -85,6 +85,10 @@ push:
 | `run.py history --csv out.csv` | 历史推送汇总与导出 |
 | `run.py serve [--host 0.0.0.0]` | 启动日报服务（含反馈接口） |
 | `scripts/resend_today.py` | 把当天已推送的内容按当前模板重发一次（验证新通道/补发） |
+| `scripts/subscriber.py sync` | 拉群成员进本地订阅表 |
+| `scripts/subscriber.py set <昵称> --days 30` | 登记到期日（同时写群备注） |
+| `scripts/subscriber.py renew <昵称> --days 30` | 续费（自动解黑） |
+| `scripts/subscriber.py cleanup [--dry-run]` | 到期成员移出群组并拉黑 |
 
 ## 无密钥也能用
 
