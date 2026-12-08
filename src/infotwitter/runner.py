@@ -365,13 +365,15 @@ def run_daily(
             db.finish_run(run_id, "ok", stats)
             return stats
 
-        # 推送里的「完整版」链接依赖日报服务；没跑就临时拉起来，避免发出死链
+        # 推送里的「完整版」链接依赖日报服务；没跑就临时拉起来，避免发出死链。
+        # 群组推送场景下成员不在局域网，没公网域名时直接关掉链接（push.include_report_link）。
         report_port = int(cfg.get("app.report_port", 8080))
-        if not skip_push and not dry_run:
+        include_link = bool(cfg.get("push.include_report_link", True))
+        if include_link and not skip_push and not dry_run:
             if not ensure_running(cfg.db_path, cfg.report_dir, report_port):
                 log.warning("日报服务未就绪，推送里的「完整版」链接可能打不开")
         # 日报服务以 report_dir 为站点根，所以 URL 不带 /reports/ 前缀（核查报告 BUG-01）
-        report_url = f"{cfg.report_base_url()}/{today}.html"
+        report_url = f"{cfg.report_base_url()}/{today}.html" if include_link else ""
         # 先确定通道，再按该通道的长度上限排版
         notifier = (
             ConsoleNotifier() if skip_push else build_notifier(cfg, force_preview=dry_run)

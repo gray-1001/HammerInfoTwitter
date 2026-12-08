@@ -52,6 +52,20 @@ Copy-Item .env.example .env
 .\.venv\Scripts\python.exe run.py serve
 ```
 
+### 推给多个人（PushPlus 群组）
+
+默认推给自己；填了群组编码就变成"群组推送"，群内成员都能收到：
+
+```yaml
+push:
+  pushplus_token: ""        # 群主的 token（写在 .env 的 PUSHPLUS_TOKEN）
+  pushplus_topic: "114514"  # 群组编码，在 pushplus 控制台创建群组时设置
+  include_report_link: false  # 没有公网域名时关掉「完整版」链接，否则群成员打不开
+```
+
+群组创建后，把控制台里的「群组二维码 / 邀请链接」发给读者，他们扫码加入即可。
+注意：token 必须是群主的账号；免费版的群组人数与推送次数上限以控制台为准。
+
 ## 命令
 
 | 命令 | 说明 |
@@ -107,7 +121,7 @@ src/infotwitter/
   rules.py           规则引擎（无 LLM 时的降级抽取）
   content.py         正文抓取（HTTP 优先 + Playwright 兜底 + trafilatura 抽取）
   render.py          推送文本 + HTML 日报 + 推送标题
-  notify.py          推送通道（PushPlus / 企业微信）
+  notify.py          推送通道（PushPlus 个人/群组、企业微信）
   server.py          日报静态服务（含 /healthz 与反馈接口）
   tokens.py          反馈接口的按天令牌
   runner.py          端到端编排（含启动状态收敛与失败告警）

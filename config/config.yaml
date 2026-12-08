@@ -139,6 +139,11 @@ push:
   channel: pushplus
   pushplus_token: ""        # PushPlus 令牌，建议写在 .env 的 PUSHPLUS_TOKEN
   pushplus_template: html    # html 有排版；txt 为纯文本（排版层会自动跟着切换）
+  # 群组推送：填了群组编码就发给群内所有订阅者；留空则只发给自己（个人推送）
+  # 群组要在 pushplus 控制台创建，编码即"群组编码"，token 仍是群主的 token
+  pushplus_topic: "114514"
+  # 群成员打不开局域网地址，没有公网域名前先关掉"完整版"链接
+  include_report_link: false
   wecom_webhook: ""         # 备选：企业微信群机器人 webhook
   dry_run: false
 

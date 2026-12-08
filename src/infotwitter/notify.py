@@ -89,9 +89,13 @@ class PushPlusNotifier(Notifier):
         template: str = "txt",
         proxy: str | None = None,
         timeout: float = 20.0,
+        topic: str = "",
     ):
         self.token = token.strip()
         self.template = template
+        # 群组编码：填了就是"群组推送"（一次发给群内所有订阅者），
+        # 不填则是"个人推送"（只发给 token 本人）。token 始终是发送者本人的。
+        self.topic = (topic or "").strip()
         # content_type 必须跟随 template，否则 txt 模板会收到一整篇 HTML（见核查报告附加修复）
         self.content_type = "text" if str(template).lower() == "txt" else "html"
         self._client = httpx.Client(proxy=proxy, timeout=timeout)
@@ -107,6 +111,8 @@ class PushPlusNotifier(Notifier):
             "content": text,
             "template": self.template,
         }
+        if self.topic:
+            payload["topic"] = self.topic
         try:
             resp = self._client.post(self.API, json=payload)
             data = resp.json() if resp.content else {}
@@ -208,6 +214,7 @@ def _build_real(cfg: Any) -> Notifier:
         return PushPlusNotifier(
             token,
             template=str(cfg.get("push.pushplus_template", "txt")),
+            topic=str(cfg.get("push.pushplus_topic", "") or ""),
             proxy=cfg.proxy,
         )
 

@@ -194,7 +194,8 @@ def build_push_text(
                 parts.append(f"   {_clip(cn['why_matters'], 40)}")
 
         parts.append("")
-        parts.append(f"完整版 → {report_url}")
+        if report_url:
+            parts.append(f"完整版 → {report_url}")
         return "\n".join(parts)
 
     text = compose(0)
