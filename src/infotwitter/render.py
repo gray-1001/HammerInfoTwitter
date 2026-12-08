@@ -61,6 +61,47 @@ def _clip(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
+GRADE_COLORS = {"A": "#1a7f4b", "B": "#2f6fb5", "C": "#b5761a", "D": "#888"}
+
+# 按事件类型换一句提示的 emoji，避免整篇都是同一个灯泡
+EVENT_EMOJI = {
+    "edition": "🆕", "rules": "📜", "mini": "🧱", "novel": "📚", "game": "🎮",
+    "event": "🏆", "business": "💰", "film": "🎬", "rumor": "⚠️", "other": "💡",
+}
+
+
+def _grade(score: Any) -> str:
+    """把 0-100 分换成 A/B/C/D 推荐等级（对外不再暴露分数）。"""
+    try:
+        value = float(score)
+    except (TypeError, ValueError):
+        return "D"
+    if value >= 65:
+        return "A"
+    if value >= 55:
+        return "B"
+    if value >= 47:
+        return "C"
+    return "D"
+
+
+def _emoji(item: dict[str, Any]) -> str:
+    """按事件类型选提示 emoji；传闻单独用警示符号。"""
+    if item.get("_slot_reason") == "rumor":
+        return "⚠️"
+    return EVENT_EMOJI.get(str(item.get("event_type") or "other"), "💡")
+
+
+def _publish_note(item: dict[str, Any], date: str = "") -> str:
+    """所有条目都标注发布时间（跨年时带年份）。"""
+    pub = str(item.get("published_at") or item.get("first_seen_at") or "")[:10]
+    if len(pub) != 10:
+        return ""
+    if date and len(str(date)) >= 4 and pub[:4] != str(date)[:4]:
+        return f" · 发布于 {pub}"
+    return f" · 发布于 {pub[5:]}"
+
+
 def _shown_score(item: dict[str, Any]) -> float:
     '''展示分：二级补位（本周稍早）用衰减后的分数，与排序口径保持一致。'''
     decayed = item.get("_decayed")
@@ -134,20 +175,16 @@ def _item_block(index: int, item: dict[str, Any], level: int, summary_limit: int
     title = _clip(item.get("title_zh") or item.get("canonical_title") or "", 34)
     lines = [f"{mark} {title}"]
     if level <= 0 and item.get("why_matters"):
-        lines.append(f"   {_clip(item['why_matters'], 40)}")
+        lines.append(f"   {_emoji(item)} {_clip(item['why_matters'], 40)}")
     if level <= 1 and item.get("summary"):
         lines.append(f"   {_clip(_dedupe_date_range(item['summary']), summary_limit)}")
-    tag = f"   {item.get('authenticity', 'L2')}"
-    conf = item.get("confidence") or ""
-    if conf:
-        tag += f" {conf}"
-    tag += f" · {_shown_score(item)}分"
+    tag = f"   {_grade(_shown_score(item))} · {event_label(item.get('event_type'))}"
     # 只在需要提醒读者时标注；cn_fill 等内部补位原因不暴露给用户
     label = SLOT_REASON_LABEL.get(item.get("_slot_reason") or "")
     if label and level <= 2:
         tag += f" · {label}"
     if level <= 2:
-        tag += _age_note(item, date)
+        tag += _publish_note(item, date)
         lines.append(tag)
     return "\n".join(lines)
 
@@ -182,16 +219,18 @@ def build_push_text(
         parts.append("")
 
         if cn:
-            age = float(cn.get("age_days") or 0)
             parts.append("")
-            parts.append(f"⑤ 【中文社区】{_clip(cn.get('title_zh') or cn.get('canonical_title') or '', 30)}")
-            level = _cn_level(cn.get("cn_score"))
-            if level:
-                parts.append(f"   （社区推荐：{level}）")
-            if age >= 1:
-                parts.append(f"   （{age:.0f} 天前）")
+            cn_title = _clip(cn.get("title_zh") or cn.get("canonical_title") or "", 30)
+            cn_level = _cn_level(cn.get("cn_score"))
+            head = f"⑤ 【中文社区】{cn_title}"
+            if cn_level:
+                head += f" · 社区推荐：{cn_level}"
+            parts.append(head)
+            pub = _publish_note(cn, date).strip(" ·")
+            if pub:
+                parts.append(f"   {pub}")
             if level <= 1 and cn.get("why_matters"):
-                parts.append(f"   {_clip(cn['why_matters'], 40)}")
+                parts.append(f"   {_emoji(cn)} {_clip(cn['why_matters'], 40)}")
 
         parts.append("")
         if report_url:
@@ -264,32 +303,29 @@ def build_push_html(
     for i, item in enumerate(general):
         mark = CIRCLED[i] if i < len(CIRCLED) else f"{i + 1}."
         title = esc(_clip(item.get("title_zh") or item.get("canonical_title") or "", 40))
-        tier = item.get("authenticity", "L2")
         score = _shown_score(item)
+        grade = _grade(score)
+        grade_color = GRADE_COLORS.get(grade, "#888")
         summary = esc(_clip(item.get("summary") or "", summary_limit))
         why = esc(_clip(item.get("why_matters") or "", 60))
         url = item.get("primary_url") or ""
-
-        tier_color = {"L0": "#1a7f4b", "L1": "#2f6fb5", "L2": "#888", "L3": "#b5761a"}.get(tier, "#888")
         reason = SLOT_REASON_LABEL.get(item.get("_slot_reason") or "")
-        conf = esc(item.get("confidence") or "")
 
         block = [
             '<div style="margin:14px 0 0">',
             f'<b style="font-size:15px;color:#111">{mark} {title}</b><br>',
-            f'<span style="color:{tier_color};font-size:12px;font-weight:bold">{tier}</span>'
-            + (f'<span style="color:{tier_color};font-size:12px"> {conf}</span>' if conf else "")
-            + f'<span style="color:#999;font-size:12px"> · {score}分 · {esc(event_label(item.get("event_type")))}</span>',
+            f'<span style="color:{grade_color};font-size:12px;font-weight:bold">{grade}</span>'
+            f'<span style="color:#999;font-size:12px"> · {esc(event_label(item.get("event_type")))}'
+            f'{esc(_publish_note(item, date))}</span>',
         ]
         if reason:
             block.append(
                 f'<span style="color:#b5761a;font-size:12px;font-weight:bold"> · {esc(reason)}</span>'
             )
-        age = _age_note(item, date)
-        if age:
-            block.append(f'<span style="color:#999;font-size:12px">{esc(age)}</span>')
         if why:
-            block.append(f'<div style="color:#555;font-size:13px;margin-top:4px">💡 {why}</div>')
+            block.append(
+                f'<div style="color:#555;font-size:13px;margin-top:4px">{_emoji(item)} {why}</div>'
+            )
         if summary:
             block.append(f'<div style="color:#333;font-size:14px;margin-top:4px">{summary}</div>')
         block.append(link(url, "原文链接 →"))
@@ -298,20 +334,17 @@ def build_push_html(
 
     # 槽 6
     if cn:
-        age = float(cn.get("age_days") or 0)
-        age_tag = f'<span style="color:#b5761a;font-size:12px"> · {age:.0f} 天前</span>' if age >= 1 else ""
         parts.append('<hr style="border:none;border-top:1px solid #e5e5e5;margin:14px 0 10px">')
         parts.append(
             f'<b style="font-size:14px">⑤ 【中文社区】</b>'
             f'<b style="font-size:14px;color:#111">{esc(_clip(cn.get("title_zh") or cn.get("canonical_title") or "", 34))}</b><br>'
             f'<span style="color:#999;font-size:12px">社区推荐：{_cn_level(cn.get("cn_score")) or "—"}'
-            f'（独立评分卡，不与其他槽比分数）</span>'
-            f'{age_tag}'
+            f'{esc(_publish_note(cn, date))}</span>'
         )
         if cn.get("why_matters"):
             parts.append(
                 f'<div style="color:#555;font-size:13px;margin-top:3px">'
-                f'💡 {esc(_clip(cn["why_matters"], 60))}</div>'
+                f'{_emoji(cn)} {esc(_clip(cn["why_matters"], 60))}</div>'
             )
         if cn.get("summary"):
             parts.append(
@@ -445,6 +478,12 @@ def build_report(
 
         # 展示分：二级补位用的是衰减后的分数，报告页必须和推送显示同一个数（N-03）
         item["shown_score"] = _shown_score(item)
+        item["grade"] = _grade(item["shown_score"])
+        item["event_label"] = event_label(item.get("event_type"))
+        item["publish_note"] = _publish_note(item, date)
+        item["why_emoji"] = _emoji(item)
+        if item.get("cn_score") is not None:
+            item["cn_level"] = _cn_level(item.get("cn_score"))
         item["decay_factor"] = (
             round(item["shown_score"] / item["importance_total"], 3)
             if item.get("importance_total") else 1.0

@@ -29,6 +29,10 @@
          display:inline-block; min-width:14px; }
   .title { font-size:17px; font-weight:600; }
   .meta { color:var(--dim); font-size:12px; margin-top:6px; }
+  .badge.grade-A { background:#1a7f4b; color:#fff; }
+  .badge.grade-B { background:#2f6fb5; color:#fff; }
+  .badge.grade-C { background:#b5761a; color:#fff; }
+  .badge.grade-D { background:#888; color:#fff; }
   .badge { display:inline-block; padding:1px 7px; border-radius:4px; font-size:11px;
            border:1px solid var(--line); margin-right:6px; }
   .L0 { color:#7fd1a8; border-color:#2f6b52; }
@@ -85,16 +89,14 @@
       <span class="title">{{ item.title_zh or item.canonical_title }}</span>
     </div>
     <div class="meta">
-      <span class="badge {{ item.authenticity }}">{{ item.authenticity }}</span>
-      {% if item.confidence %}<span class="badge">{{ item.confidence }}</span>{% endif %}
-      <span class="score">{{ item.shown_score }} 分</span>
-      &nbsp;·&nbsp; {{ event_labels.get(item.event_type, item.event_type) }} / {{ item.category }}
+      <span class="badge grade-{{ item.grade }}">{{ item.grade }}</span>
+      &nbsp;·&nbsp; {{ item.event_label }} / {{ item.category }}{% if item.publish_note %}&nbsp;·&nbsp; {{ item.publish_note[3:] }}{% endif %}
       {% if item._slot_reason != 'qualified' %}&nbsp;·&nbsp; {{ slot_reason_labels.get(item._slot_reason, item._slot_reason) }}{% endif %}
     </div>
     {% if item.title_zh and item.title_zh != item.canonical_title %}
     <div class="meta">原文标题：{{ item.canonical_title }}</div>
     {% endif %}
-    {% if item.why_matters %}<p class="why">💡 {{ item.why_matters }}</p>{% endif %}
+    {% if item.why_matters %}<p class="why">{{ item.why_emoji }} {{ item.why_matters }}</p>{% endif %}
     {% if item.summary %}<p class="summary">{{ item.summary }}</p>{% endif %}
     {% if item.quote_en %}<div class="quote">“{{ item.quote_en[:240] }}”{% if item.quote_zh %}<br><span style="color:var(--dim)">{{ item.quote_zh[:240] }}</span>{% endif %}</div>{% endif %}
     <div class="links">
@@ -132,10 +134,8 @@
       <span class="title">{{ cn.title_zh or cn.canonical_title }}</span>
     </div>
     <div class="meta">
-      <span class="badge {{ cn.authenticity }}">{{ cn.authenticity }}</span>
-      <span class="score">中文社区 {{ cn.cn_score if cn.cn_score is defined else cn.importance_total }} 分</span>
-      &nbsp;·&nbsp; 通识分 {{ cn.importance_total }}
-      {% if cn.age_days and cn.age_days >= 1 %}&nbsp;·&nbsp; {{ cn.age_days | round | int }} 天前{% endif %}
+      <span class="badge">社区推荐：{{ cn.cn_level or '—' }}</span>
+      {% if cn.publish_note %}&nbsp;·&nbsp; {{ cn.publish_note[3:] }}{% endif %}
     </div>
     {% if cn.cn_breakdown %}
     <details>
@@ -148,7 +148,7 @@
       </table>
     </details>
     {% endif %}
-    {% if cn.why_matters %}<p class="why">💡 {{ cn.why_matters }}</p>{% endif %}
+    {% if cn.why_matters %}<p class="why">{{ cn.why_emoji }} {{ cn.why_matters }}</p>{% endif %}
     {% if cn.summary %}<p class="summary">{{ cn.summary }}</p>{% endif %}
     <div class="links">{% set cu = cn.primary_url | safe_url %}{% if cu %}<a href="{{ cu }}" target="_blank" rel="noopener">原文链接 →</a>{% endif %}</div>
     {{ fb(cn.id) }}

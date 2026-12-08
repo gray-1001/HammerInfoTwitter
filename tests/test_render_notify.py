@@ -121,7 +121,7 @@ class TestHtmlPush(unittest.TestCase):
     def test_contains_why_matters(self):
         html = build_push_html(_slots(), "2026-11-17", "http://h/x.html")
         self.assertIn("兽人玩家需要重新规划军表", html)
-        self.assertIn("💡", html)
+        self.assertIn("兽人玩家需要重新规划军表", html, "why_matters 正文应出现（emoji 按类型变化）")
 
     def test_contains_unverified_badge_for_rumor_fill(self):
         html = build_push_html(

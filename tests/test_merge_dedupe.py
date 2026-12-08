@@ -140,8 +140,8 @@ class TestShownScoreConsistency(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             path = build_report(slots, "2026-11-17", Path(td), {}, {}, [], write_latest=False)
             html = Path(path).read_text(encoding="utf-8")
-        self.assertIn("46.1 分", html, "报告页应显示衰减分")
-        self.assertNotIn(">70.0 分<", html, "不能显示未衰减的原始分")
+        self.assertIn("46.1", html, "评分明细里仍能看到衰减分")
+        self.assertNotIn("70.0 分", html, "卡片上不再显示原始分")
         self.assertIn("时效衰减", html, "明细里要说明为什么和原始分不同")
 
 
