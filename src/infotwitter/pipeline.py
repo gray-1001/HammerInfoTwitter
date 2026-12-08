@@ -1101,6 +1101,7 @@ def select_slots(
     backlog: list[dict[str, Any]],
     threshold_scale: float = 1.0,
     recent_titles: list[str] | None = None,
+    mini_history: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """按 §8.4 降级阶梯分配槽位。
 
@@ -1425,6 +1426,28 @@ def select_slots(
         _enforce(lambda s: s.get("event_type") == "mini", "mini_slot")
     if int(cfg.get("slots.other_system_slot", 0) or 0) > 0:
         _enforce(lambda s: s.get("category") in {"aos", "tow", "30k"}, "system_slot")
+
+    # 无条件模型保底：今天池子里挑不到，就往前翻历史，取分数最高的一条。
+    # 用户要求「每天都要有模型讯息」，所以这里不看衰减、不设阈值。
+    if int(cfg.get("slots.mini_slot", 0) or 0) > 0 and not any(
+            x.get("event_type") == "mini" for x in picked_general):
+        chosen_ids = {x["id"] for x in picked_general}
+        hist = [
+            s for s in (mini_history or [])
+            if s["id"] not in chosen_ids
+            and not (dedup_days and is_recent_duplicate(
+                s.get("title_zh") or s.get("canonical_title") or "",
+                recent_titles, dedup_sim))
+        ]
+        hist.sort(key=lambda s: s.get("importance_total") or 0, reverse=True)
+        if hist:
+            item = {**hist[0], "_slot_reason": "mini_old"}
+            if len(picked_general) >= general_slots:
+                worst = min(range(len(picked_general)),
+                            key=lambda i: picked_general[i].get("importance_total") or 0)
+                picked_general[worst] = item
+            else:
+                picked_general.append(item)
 
     # 选完后再按破平键统一重排，保证「第 N 条的分数不低于第 N+1 条」这个契约不被破坏
     picked_general.sort(key=tie_break_key)

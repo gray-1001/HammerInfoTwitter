@@ -183,3 +183,41 @@ class GuaranteedSlotTest(unittest.TestCase):
         slots = select_slots(stories, self.cfg, set(), [], recent_titles=[])
         ids = [s["id"] for s in slots["general"]]
         self.assertNotIn("mini2", ids, f"低于次条阈值不该顶掉别人：{ids}")
+
+class MiniAlwaysTest(unittest.TestCase):
+    """每天必须有模型：当天没有就从历史补，哪怕分数低于已选条目。"""
+
+    def setUp(self) -> None:
+        self.cfg = load_config()
+
+    def _four(self):
+        titles = ["Ork rules", "Eldar preview", "Tau update", "Necron lore"]
+        return [_story(f"r{i}", titles[i], score=60 - i, event_type="rules")
+                for i in range(4)]
+
+    def test_history_mini_fills_empty_day(self):
+        stories = self._four()
+        history = [_story("old_mini", "Old model release", score=45,
+                          event_type="mini"), ]
+        slots = select_slots(stories, self.cfg, set(), [], recent_titles=[],
+                             mini_history=history)
+        ids = [s["id"] for s in slots["general"]]
+        self.assertIn("old_mini", ids, f"历史模型应补进来：{ids}")
+
+    def test_history_mini_replaces_even_if_weaker(self):
+        stories = self._four()
+        history = [_story("old_mini", "Old model release", score=30,
+                          event_type="mini")]
+        slots = select_slots(stories, self.cfg, set(), [], recent_titles=[],
+                             mini_history=history)
+        ids = [s["id"] for s in slots["general"]]
+        self.assertIn("old_mini", ids, f"无模型日必须补一条：{ids}")
+        self.assertEqual(len(ids), 4)
+
+    def test_no_mini_anywhere_keeps_selection(self):
+        stories = self._four()
+        slots = select_slots(stories, self.cfg, set(), [], recent_titles=[],
+                             mini_history=[])
+        ids = [s["id"] for s in slots["general"]]
+        self.assertEqual(len(ids), 4)
+        self.assertNotIn("old_mini", ids)

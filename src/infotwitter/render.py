@@ -117,6 +117,9 @@ def _shown_score(item: dict[str, Any]) -> float:
 
 
 SLOT_REASON_LABEL = {
+    "mini_old": "往期模型",
+    "mini_slot": "模型保底",
+    "system_slot": "其他系列",
     "rumor": "未证实",
     "backlog": "历史推荐",
     "aged": "本周稍早",   # 48h 之外、一周之内，48h 内容不足时补位

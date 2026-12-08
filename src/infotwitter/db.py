@@ -520,6 +520,23 @@ class Database:
         )
         return {r["story_id"] for r in rows}
 
+    def mini_candidates(self, lookback_days: int, exclude_ids: set[str],
+                        limit: int = 30) -> list[Any]:
+        """历史模型新闻（不设分数门槛），用于「每天必须有一条模型」的兜底。"""
+        cutoff = (datetime.now(CST) - timedelta(days=max(1, int(lookback_days)))).strftime("%Y-%m-%d")
+        rows = self.conn.execute(
+            """
+            SELECT * FROM stories
+            WHERE event_type = 'mini' AND first_seen_at >= ?
+              AND status != 'expired'
+            ORDER BY importance_total DESC
+            LIMIT ?
+            """,
+            (cutoff, limit * 3),
+        ).fetchall()
+        out = [dict(r) for r in rows if r["id"] not in exclude_ids]
+        return out[:limit]
+
     def backlog_candidates(self, days: int, min_score: float, exclude: set[str]) -> list[sqlite3.Row]:
         since = (datetime.now(CST) - timedelta(days=days)).replace(microsecond=0).isoformat()
         rows = self.conn.execute(

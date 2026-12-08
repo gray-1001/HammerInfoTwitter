@@ -313,9 +313,15 @@ def run_daily(
 # 跨天近似去重：把近几天推过的标题带进选槽，挡掉"换了 story_id 的同一件事"
         recent_titles = db.recent_pushed_titles(
             int(cfg.get("thresholds.recent_dedup_days", 3) or 0))
+        # 每天必须有一条模型新闻：当日池子没有时，从历史里补一条最高分的
+        mini_rows = db.mini_candidates(
+            int(cfg.get("windows.mini_lookback_days", 30) or 30),
+            pushed_ids | current_ids,
+        )
         slots = select_slots(
             stories, cfg, pushed_ids, _as_dicts(backlog_rows),
             threshold_scale=scale, recent_titles=recent_titles,
+            mini_history=_as_dicts(mini_rows),
         )
 
         # ---- 5b. 选槽结果 ----
