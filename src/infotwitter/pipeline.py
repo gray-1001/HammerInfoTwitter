@@ -429,6 +429,21 @@ def assign_stable_ids(
         used.add(chosen)
 
 
+_TITLE_REWRITES = (
+    # 「圣诞倒数7」「圣诞倒计时6」都是直译，读起来不像中文
+    (re.compile(r"圣诞倒数(?:时)?\s*(\d+)\s*[天日]?"), r"圣诞倒数日历第 \1 天"),
+    (re.compile(r"圣诞倒计时\s*(\d+)\s*[天日]?"), r"圣诞倒数日历第 \1 天"),
+)
+
+
+def normalize_title_zh(text: str) -> str:
+    """把机器直译的别扭标题改成通顺中文（只做确定性的少量替换）。"""
+    out = str(text or "")
+    for pattern, repl in _TITLE_REWRITES:
+        out = pattern.sub(repl, out)
+    return out
+
+
 def _build_story(pairs: list[tuple[dict[str, Any], dict[str, Any] | None]]) -> dict[str, Any] | None:
     if not pairs:
         return None
@@ -482,7 +497,7 @@ def _build_story(pairs: list[tuple[dict[str, Any], dict[str, Any] | None]]) -> d
         (d.get("discovered_at") or d.get("published_at") or d.get("fetched_at") or "" for d in docs),
         default="",
     ) or published
-    title_zh = picked.get("title_zh") or ""
+    title_zh = normalize_title_zh(picked.get("title_zh") or "")
     # story_id 必须只依赖原文标题 + 首发日期：若用 LLM 译名或入库时间，ID 会漂移，
     # 台账去重会失效并导致同一事件被重复推送。
     stable_title = primary.get("title") or ""

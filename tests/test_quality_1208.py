@@ -14,6 +14,7 @@ from infotwitter.content import USELESS_HOSTS  # noqa: E402
 from infotwitter.db import CST  # noqa: E402
 from infotwitter.pipeline import (  # noqa: E402
     _build_story,
+    normalize_title_zh,
     score_story,
     select_slots,
 )
@@ -285,3 +286,17 @@ class PushHtmlStyleTest(unittest.TestCase):
     def test_old_mini_still_labeled(self):
         html = build_push_message(self._slots("mini_old"), "2026-12-08", "", "html", 20000)
         self.assertIn("往期模型", html)
+
+class TitleNormalizeTest(unittest.TestCase):
+    """机器直译的别扭标题要被改顺。"""
+
+    def test_advent_countdown(self):
+        self.assertEqual(normalize_title_zh("圣诞倒数7：Throne Questoris 节选"),
+                         "圣诞倒数日历第 7 天：Throne Questoris 节选")
+
+    def test_advent_daojishi(self):
+        self.assertEqual(normalize_title_zh("圣诞倒计时6：无尽法术规则更新"),
+                         "圣诞倒数日历第 6 天：无尽法术规则更新")
+
+    def test_plain_title_untouched(self):
+        self.assertEqual(normalize_title_zh("新刺客模型公开"), "新刺客模型公开")
