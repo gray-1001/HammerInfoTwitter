@@ -118,8 +118,6 @@ def _shown_score(item: dict[str, Any]) -> float:
 
 SLOT_REASON_LABEL = {
     "mini_old": "往期模型",
-    "mini_slot": "模型保底",
-    "system_slot": "其他系列",
     "rumor": "未证实",
     "backlog": "历史推荐",
     "aged": "本周稍早",   # 48h 之外、一周之内，48h 内容不足时补位
@@ -303,7 +301,8 @@ def build_push_html(
             f'style="color:#2f6fb5;font-size:{size}px">{label}</a></div>'
         )
 
-    parts: list[str] = []
+    # 强制白底：微信暗色模式会把透明背景套成深色，深色文字就看不见了
+    parts: list[str] = ['<div style="background-color:#ffffff;color:#222222;padding:4px 2px;">']
     parts.append(
         f'<div style="font-size:15px;line-height:1.7;color:#222">'
         f'<b style="font-size:17px">战锤日报 · {date[5:]}</b>'
@@ -365,6 +364,7 @@ def build_push_html(
 
     parts.append('<hr style="border:none;border-top:1px solid #e5e5e5;margin:16px 0 8px">')
     parts.append(link(report_url, "查看完整版（含评分明细）→", 12))
+    parts.append("</div>")
 
     html = "".join(parts)
     data = html.encode("utf-8")

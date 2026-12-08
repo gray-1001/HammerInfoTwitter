@@ -17,7 +17,7 @@ from infotwitter.pipeline import (  # noqa: E402
     score_story,
     select_slots,
 )
-from infotwitter.render import _cn_level  # noqa: E402
+from infotwitter.render import _cn_level, build_push_message  # noqa: E402
 
 
 def _story(sid: str, title: str, *, title_zh: str = "", score: float = 50.0,
@@ -262,3 +262,26 @@ class MiniNotAlwaysTopTest(unittest.TestCase):
         ids = [s["id"] for s in slots["general"]]
         self.assertIn("old_high", ids)
         self.assertEqual(ids[-1], "old_high", f"老模型按衰减分应排最后：{ids}")
+
+class PushHtmlStyleTest(unittest.TestCase):
+    """推送 HTML：强制白底、不显示保底标签。"""
+
+    def setUp(self) -> None:
+        self.cfg = load_config()
+
+    def _slots(self, reason: str):
+        item = _story("s1", "Model release", score=60, event_type="mini")
+        item["_slot_reason"] = reason
+        return {"mode": "normal", "general": [item], "cn": None}
+
+    def test_white_background(self):
+        html = build_push_message(self._slots("qualified"), "2026-12-08", "", "html", 20000)
+        self.assertIn("background-color:#ffffff", html)
+
+    def test_no_mini_slot_label(self):
+        html = build_push_message(self._slots("mini_slot"), "2026-12-08", "", "html", 20000)
+        self.assertNotIn("模型保底", html)
+
+    def test_old_mini_still_labeled(self):
+        html = build_push_message(self._slots("mini_old"), "2026-12-08", "", "html", 20000)
+        self.assertIn("往期模型", html)

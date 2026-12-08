@@ -1423,9 +1423,9 @@ def select_slots(
         picked_general[worst_idx] = {**best, "_slot_reason": reason, "_decayed": best_score}
 
     if int(cfg.get("slots.mini_slot", 0) or 0) > 0:
-        _enforce(lambda s: s.get("event_type") == "mini", "mini_slot")
+        _enforce(lambda s: s.get("event_type") == "mini", "qualified")
     if int(cfg.get("slots.other_system_slot", 0) or 0) > 0:
-        _enforce(lambda s: s.get("category") in {"aos", "tow", "30k"}, "system_slot")
+        _enforce(lambda s: s.get("category") in {"aos", "tow", "30k"}, "qualified")
 
     # 无条件模型保底：今天池子里挑不到，就往前翻历史，取分数最高的一条。
     # 用户要求「每天都要有模型讯息」，所以这里不看衰减、不设阈值。
