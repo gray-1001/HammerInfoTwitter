@@ -31,7 +31,6 @@ from infotwitter.subscription import (  # noqa: E402
     pick_candidate,
     set_expiry,
     sync,
-    sync_friends,
     unregistered,
 )
 
@@ -151,19 +150,6 @@ def cmd_renew(cfg, args) -> int:
     return 0
 
 
-def cmd_friends(cfg, args) -> int:
-    """拉好友列表，按昵称把好友令牌匹配到订阅人（用于到期私信）。"""
-    api, store, topic = _deps(cfg)
-    sync(api, store, topic)
-    stats = sync_friends(store, api)
-    print(f"好友 {stats['friends']} 人；匹配到订阅人 {stats['matched']}，"
-          f"重名 {stats['ambiguous']}，未匹配 {stats['unmatched']}")
-    for rec in store.members.values():
-        mark = "✓" if rec.get("friendToken") else "✗"
-        print(f"  {mark} {rec.get('nickName','')}  {rec.get('status','')}")
-    return 0
-
-
 def cmd_pending(cfg, args) -> int:
     api, store, topic = _deps(cfg)
     sync(api, store, topic)
@@ -252,8 +238,6 @@ def main(argv: list[str] | None = None) -> int:
     p_renew.add_argument("keyword")
     p_renew.add_argument("--days", type=int, default=None)
     p_renew.set_defaults(func=cmd_renew)
-
-    sub.add_parser("friends").set_defaults(func=cmd_friends)
 
     sub.add_parser("pending").set_defaults(func=cmd_pending)
 

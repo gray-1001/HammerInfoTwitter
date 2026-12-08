@@ -540,55 +540,6 @@ def run_daily(
                 if res["expired"]:
                     log.info("订阅清理：移出 %d 个到期成员", len(res["expired"]))
 
-                # 到期前提醒：发给到期用户本人（需要对方加你为好友，才有 to 令牌）
-                from .notify import PushPlusNotifier
-                from .subscription import due_soon, mark_reminded, sync_friends
-
-                try:
-                    sync_friends(store, api)  # 新加的好友补上令牌
-                except Exception as exc:  # noqa: BLE001
-                    log.warning("同步好友令牌失败：%s", exc)
-
-                remind_days = int(cfg.get("push.subscription_remind_days", 2) or 0)
-                if remind_days > 0:
-                    soon = due_soon(store, days=remind_days)
-                    sent: list[str] = []
-                    missing: list[str] = []
-                    for rec in soon:
-                        friend = rec.get("friendToken") or ""
-                        if not friend:
-                            missing.append(rec.get("nickName") or rec.get("openId") or "")
-                            continue
-                        text = (
-                            f"你的战锤日报订阅将于 {rec['expiresAt']} 到期"
-                            f"（还有 {rec['daysLeft']} 天）。\n"
-                            f"续费后无需重新入群；不续费到期会自动移出。\n"
-                            f"续费请回复我，或直接拍下续费链接。"
-                        )
-                        pn = PushPlusNotifier(
-                            str(cfg.get("push.pushplus_token", "") or ""),
-                            template="txt",
-                            to=friend,
-                        )
-                        try:
-                            ok, msg = pn.send("【战锤日报】订阅即将到期", text)
-                        finally:
-                            pn.close()
-                        if ok:
-                            sent.append(rec["openId"])
-                        else:
-                            log.warning("提醒 %s 失败：%s", rec.get("nickName"), msg)
-                    if sent:
-                        mark_reminded(store, sent)
-                        log.info("到期提醒已发给 %d 位用户", len(sent))
-                    if missing:
-                        # 没有好友令牌 = 没加好友，私信发不了；记一条告警让运营者手动提醒
-                        _write_alert(
-                            cfg, today,
-                            "以下成员没绑定好友令牌，无法私信提醒到期："
-                            + "、".join(missing),
-                            category="订阅",
-                        )
             except Exception as exc:  # noqa: BLE001
                 log.warning("订阅清理失败（不影响推送）：%s", exc)
                 _write_alert(cfg, today,
