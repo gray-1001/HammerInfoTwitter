@@ -292,11 +292,15 @@ class TitleNormalizeTest(unittest.TestCase):
 
     def test_advent_countdown(self):
         self.assertEqual(normalize_title_zh("圣诞倒数7：Throne Questoris 节选"),
-                         "圣诞倒数日历第 7 天：Throne Questoris 节选")
+                         "圣诞倒数第 7 天：Throne Questoris 节选")
 
     def test_advent_daojishi(self):
         self.assertEqual(normalize_title_zh("圣诞倒计时6：无尽法术规则更新"),
-                         "圣诞倒数日历第 6 天：无尽法术规则更新")
+                         "圣诞倒数第 6 天：无尽法术规则更新")
+
+    def test_calendar_word_removed(self):
+        self.assertEqual(normalize_title_zh("圣诞倒数日历第 7 天：节选"),
+                         "圣诞倒数第 7 天：节选")
 
     def test_plain_title_untouched(self):
         self.assertEqual(normalize_title_zh("新刺客模型公开"), "新刺客模型公开")
