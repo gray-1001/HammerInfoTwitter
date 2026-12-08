@@ -219,14 +219,6 @@ CREATE TABLE IF NOT EXISTS price_runs (
 );
 
 -- ---------- 推送台账 ----------
--- 已推送记录：与 pushes（台账，可清理）分离，用于跨天去重。
--- 清空台账不影响"这条推过"的记忆，避免第二天重复推送。
-CREATE TABLE IF NOT EXISTS pushed_stories (
-    story_id        TEXT PRIMARY KEY,
-    push_date       TEXT NOT NULL,
-    title           TEXT,
-    first_pushed_at TEXT NOT NULL
-);
 
 CREATE TABLE IF NOT EXISTS pushes (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
