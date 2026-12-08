@@ -28,8 +28,10 @@ from infotwitter.subscription import (  # noqa: E402
     Store,
     cleanup,
     find_member,
+    pick_candidate,
     set_expiry,
     sync,
+    unregistered,
 )
 
 
@@ -134,6 +136,53 @@ def cmd_renew(cfg, args) -> int:
     return 0
 
 
+def cmd_pending(cfg, args) -> int:
+    api, store, topic = _deps(cfg)
+    sync(api, store, topic)
+    pool = unregistered(store)
+    if not pool:
+        print("没有待登记成员")
+        return 0
+    print("待登记成员（按加入时间倒序）：")
+    for i, rec in enumerate(pool, 1):
+        print(f"  {i}. {rec.get('nickName')}  加入 {rec.get('joinedAt')}")
+    return 0
+
+
+def cmd_add(cfg, args) -> int:
+    """一条命令完成：同步 → 挑人 → 登记到期 → 写群备注。"""
+    api, store, topic = _deps(cfg)
+    sync(api, store, topic)
+    pool = unregistered(store)
+    if not pool:
+        print("没有待登记成员（可能都已登记）")
+        return 0
+
+    target = pick_candidate(store, name=args.name, last=args.last)
+    if target is None:
+        print("待登记成员有多个，请用 --name 指定，或 --last 取最新：")
+        for i, rec in enumerate(pool, 1):
+            print(f"  {i}. {rec.get('nickName')}  加入 {rec.get('joinedAt')}")
+        if not sys.stdin.isatty():
+            return 2
+        try:
+            raw = input("选择编号（直接回车=最新）: ").strip() or "1"
+            idx = int(raw)
+        except (ValueError, EOFError):
+            return 2
+        target = pool[idx - 1] if 0 < idx <= len(pool) else pool[0]
+
+    rec = set_expiry(store, target["openId"], days=args.days, until=args.until)
+    if rec.get("relationId"):
+        try:
+            api.edit_remark(rec["relationId"], f"到期{rec['expiresAt']}")
+        except OpenApiError as exc:
+            print(f"本地已登记，但写群备注失败：{exc}")
+    print(f"已登记：{rec.get('nickName')}  到期 {rec['expiresAt']}")
+    print("提示：对方需要重新扫码才能收到后续消息的情况只发生在被拉黑后")
+    return 0
+
+
 def cmd_cleanup(cfg, args) -> int:
     api, store, topic = _deps(cfg)
     grace = args.purge_unregistered_days
@@ -171,6 +220,15 @@ def main(argv: list[str] | None = None) -> int:
     p_renew.add_argument("keyword")
     p_renew.add_argument("--days", type=int, default=30)
     p_renew.set_defaults(func=cmd_renew)
+
+    sub.add_parser("pending").set_defaults(func=cmd_pending)
+
+    p_add = sub.add_parser("add")
+    p_add.add_argument("--name", help="按昵称匹配（可只写一部分）")
+    p_add.add_argument("--last", action="store_true", help="直接取最新加入的未登记成员")
+    p_add.add_argument("--days", type=int, default=30)
+    p_add.add_argument("--until")
+    p_add.set_defaults(func=cmd_add)
 
     p_clean = sub.add_parser("cleanup")
     p_clean.add_argument("--dry-run", action="store_true")

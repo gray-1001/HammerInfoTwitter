@@ -14,8 +14,10 @@ from infotwitter.subscription import (  # noqa: E402
     Store,
     cleanup,
     find_member,
+    pick_candidate,
     set_expiry,
     sync,
+    unregistered,
 )
 
 
@@ -140,3 +142,32 @@ class SubscriptionTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class PickCandidateTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.store = Store.load(Path(self.tmp.name) / "s.json")
+        self.store.members = {
+            "o1": {"openId": "o1", "nickName": "小明", "joinedAt": "2026-12-05",
+                   "status": "unregistered", "expiresAt": "", "relationId": 1},
+            "o2": {"openId": "o2", "nickName": "阿强", "joinedAt": "2026-12-08",
+                   "status": "unregistered", "expiresAt": "", "relationId": 2},
+            "o3": {"openId": "o3", "nickName": "老用户", "joinedAt": "2026-11-01",
+                   "status": "active", "expiresAt": "2027-01-01", "relationId": 3},
+        }
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_unregistered_sorted_desc(self):
+        names = [r["nickName"] for r in unregistered(self.store)]
+        self.assertEqual(names, ["阿强", "小明"])
+
+    def test_pick_by_name(self):
+        self.assertEqual(pick_candidate(self.store, name="阿强")["openId"], "o2")
+
+    def test_pick_last(self):
+        self.assertEqual(pick_candidate(self.store, last=True)["openId"], "o2")
+
+    def test_ambiguous_returns_none(self):
+        self.assertIsNone(pick_candidate(self.store))

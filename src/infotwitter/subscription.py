@@ -226,6 +226,26 @@ def find_member(store: Store, keyword: str) -> list[tuple[str, dict[str, Any]]]:
     return hits
 
 
+def unregistered(store: Store) -> list[dict[str, Any]]:
+    """待登记成员（在群里但还没设到期日），按加入时间倒序。"""
+    items = [r for r in store.members.values() if r.get("status") == "unregistered"]
+    items.sort(key=lambda r: r.get("joinedAt") or "", reverse=True)
+    return items
+
+
+def pick_candidate(store: Store, *, name: str | None = None,
+                   last: bool = False) -> dict[str, Any] | None:
+    """从待登记成员里挑一个：按昵称匹配 / 取最新 / 只有一个时直接选。"""
+    pool = unregistered(store)
+    if name:
+        hits = [r for r in pool
+                if name.lower() in (r.get("nickName") or "").lower()]
+        return hits[0] if len(hits) == 1 else None
+    if last:
+        return pool[0] if pool else None
+    return pool[0] if len(pool) == 1 else None
+
+
 def set_expiry(store: Store, open_id: str, *, days: int | None = None,
                until: str | None = None, now: date | None = None) -> dict[str, Any]:
     today = _today(now)
