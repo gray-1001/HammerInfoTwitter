@@ -1,4 +1,4 @@
-﻿# 战锤信息日报（InfoTwitter）
+# 战锤信息日报（InfoTwitter）
 
 每天 12:00 自动采集过去 48 小时的战锤领域情报，经真实性校验与重要性排序后，
 推送 4 条通识新闻 + 1 条中文社区情报到个人微信。
@@ -84,7 +84,7 @@ push:
 | `run.py status` | 查看台账与事件状态 |
 | `run.py history --csv out.csv` | 历史推送汇总与导出 |
 | `run.py serve [--host 0.0.0.0]` | 启动日报服务（含反馈接口） |
-| `scripts/resend_today.py` | 把当天已推送的内容按当前模板重发一次（验证新通道/补发） |
+| `scripts/resend_today.py` | 重发当天日报：默认用重新选槽的预览，`--ledger` 才重放台账原文 |
 | `scripts/subscriber.py sync` | 拉群成员进本地订阅表 |
 | `scripts/subscriber.py set <昵称> --days 30` | 登记到期日（同时写群备注） |
 | `scripts/subscriber.py renew <昵称> --days 30` | 续费（自动解黑） |

@@ -55,21 +55,25 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--date", default=None, help="推送日期 YYYY-MM-DD，默认今天")
     ap.add_argument("--dry-run", action="store_true", help="只打印不发送")
     ap.add_argument("--preview", action="store_true",
-                    help="发送最近一次 dry-run 生成的预览（调样式时用）")
+                    help="发送最近一次 dry-run 生成的预览（默认行为）")
+    ap.add_argument("--ledger", action="store_true",
+                    help="重放当天台账里的实际推送内容（旧版，含当时的问题）")
     args = ap.parse_args(argv)
 
     cfg = load_config()
     date = args.date or datetime.now(CST).date().isoformat()
 
-    if args.preview:
-        path = cfg.report_dir / "_dryrun" / f"push-{date}.html"
+    preview_path = cfg.report_dir / "_dryrun" / f"push-{date}.html"
+    use_preview = args.preview or (not args.ledger and preview_path.exists())
+    if use_preview:
+        path = preview_path
         if not path.exists():
             print(f"没有预览文件：{path}\n先跑一次 run.py run --no-collect --dry-run")
             return 2
         title = f"【战锤日报 {date[5:]}】"
         text = path.read_text(encoding="utf-8")
         notifier = build_notifier(cfg)
-        print(f"预览文件 {path}（{len(text)} 字符）")
+        print(f"来源：预览（重新选槽）{path.name}（{len(text)} 字符）")
         print(f"通道 {notifier.name}  topic={getattr(notifier, 'topic', '') or '（个人）'}")
         if args.dry_run:
             print("---- dry-run，不发送 ----")
@@ -81,6 +85,7 @@ def main(argv: list[str] | None = None) -> int:
         print("发送结果:", ok, msg)
         return 0 if ok else 1
 
+    print(f"来源：台账（当天实际推送内容）{date}")
     db = Database(cfg.db_path, read_only=True)
     try:
         rows = db.conn.execute(
