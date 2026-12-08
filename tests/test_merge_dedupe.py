@@ -110,12 +110,19 @@ class TestAgedShownFloor(unittest.TestCase):
         self.assertEqual(slots["general"], [], "31 分级内容不应进推送")
 
     def test_reasonable_decayed_score_still_fills(self):
-        # 原始 70 分、5 天前 → 衰减约 46，高于下限
-        s = story(120, id="ok_old", title="Five day old reveal",
+        # 原始 70 分、4 天前 → 衰减约 50，高于下限
+        s = story(96, id="ok_old", title="Four day old reveal",
                   score=70, event_type="rules")
         slots = select_slots([s], self.CFG, set(), [])
         self.assertEqual(len(slots["general"]), 1)
         self.assertGreaterEqual(slots["general"][0]["_decayed"], 40)
+
+    def test_stale_over_five_days_needs_higher_score(self):
+        """超过 5 天的补位：衰减后不到 50 就不推（12-06 的「定档」旧闻）。"""
+        s = story(150, id="stale_old", title="Six day old release date",
+                  score=70, event_type="rules")
+        slots = select_slots([s], self.CFG, set(), [])
+        self.assertEqual(slots["general"], [], "6 天前、衰减约 45 的条目不応再进推送")
 
 
 class TestShownScoreConsistency(unittest.TestCase):

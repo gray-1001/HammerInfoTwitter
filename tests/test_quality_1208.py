@@ -1,0 +1,118 @@
+# -*- coding: utf-8 -*-
+"""12-08 整改的回归测试（T-01/05/06/09/10）。"""
+from __future__ import annotations
+
+import sys
+import unittest
+from datetime import datetime, timedelta
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from infotwitter.config import load_config  # noqa: E402
+from infotwitter.content import USELESS_HOSTS  # noqa: E402
+from infotwitter.db import CST  # noqa: E402
+from infotwitter.pipeline import (  # noqa: E402
+    _build_story,
+    score_story,
+    select_slots,
+)
+from infotwitter.render import _cn_level  # noqa: E402
+
+
+def _story(sid: str, title: str, *, title_zh: str = "", score: float = 50.0,
+           event_type: str = "rules", hours_ago: int = 2) -> dict:
+    now = datetime.now(CST)
+    return {
+        "id": sid, "canonical_title": title, "title_zh": title_zh,
+        "event_type": event_type, "category": "40k", "impact_scope": "global",
+        "authenticity": "L1",
+        "first_seen_at": (now - timedelta(hours=hours_ago)).isoformat(),
+        "published_at": (now - timedelta(hours=hours_ago + 1)).isoformat(),
+        "time_source": "article", "importance_total": score,
+        "magnitude_raw": 3.0, "actionability_raw": 3.0, "n_sources": 1,
+        "source_ids": ["whc_news"], "primary_url": "https://example.com/x",
+        "summary": "这是一条测试摘要，用来通过展示性校验。", "why_matters": "为什么重要",
+    }
+
+
+class SameDayDedupTest(unittest.TestCase):
+    """T-01：12-08 的「核心规则更新」两条必须只留一条。"""
+
+    def setUp(self) -> None:
+        self.cfg = load_config()
+
+    def test_chinese_same_event_merged(self):
+        stories = [
+            _story("official", "Warhammer 40,000 December core rules update",
+                   title_zh="Warhammer 40,000 十二月核心规则更新本周上线", score=61.6),
+            _story("analysis", "Warhammer 40K core rules changes explained",
+                   title_zh="Warhammer 40K 核心规则大改：指挥点修复与隐蔽规则调整", score=58.4),
+            _story("other1", "New Custodes models revealed", title_zh="禁军新模型公布", score=50),
+            _story("other2", "Kill Team preorders open", title_zh="杀戮小队开启预售", score=49),
+        ]
+        slots = select_slots(stories, self.cfg, set(), [], recent_titles=[])
+        ids = [s["id"] for s in slots["general"]]
+        self.assertEqual(len([i for i in ids if i in ("official", "analysis")]), 1,
+                         f"同一事件占了两槽：{ids}")
+
+
+class TimeAnomalyTest(unittest.TestCase):
+    """T-05：published 晚于 first_seen 时 freshness 不能满分。"""
+
+    def test_anomaly_caps_freshness(self):
+        cfg = load_config()
+        now = datetime.now(CST)
+        story = {
+            "authenticity": "L1", "magnitude_raw": 3.0, "n_sources": 1,
+            "actionability_raw": 3.0, "category": "40k",
+            "first_seen_at": (now - timedelta(days=2)).isoformat(),
+            "published_at": now.isoformat(),  # 晚于 first_seen
+            "time_source": "article",
+        }
+        result = score_story(story, cfg, {})
+        breakdown = __import__("json").loads(result["score_breakdown"])
+        self.assertTrue(breakdown["time_anomaly"])
+        self.assertLessEqual(breakdown["freshness"], 2.5)
+
+
+class SummaryFallbackTest(unittest.TestCase):
+    """T-06：LLM 没给摘要时，用 feed 正文片段兜底。"""
+
+    def test_feed_snippet_used(self):
+        doc = {
+            "id": 1, "source_id": "whc_news", "title": "New kit announced",
+            "body": "Games Workshop has revealed a brand new kit for the "
+                    "Adeptus Custodes, available for pre-order next Saturday worldwide.",
+            "published_at": "2026-12-08T08:00:00+08:00",
+            "discovered_at": "2026-12-08T09:00:00+08:00",
+            "fetched_at": "2026-12-08T09:00:00+08:00",
+            "url": "https://example.com/a", "tier": "L1", "time_source": "feed",
+        }
+        analysis = {"summary": "", "why_matters": "", "event_type": "mini",
+                    "category": "40k", "magnitude": 3, "actionability": 3}
+        story = _build_story([(doc, analysis)])
+        self.assertTrue(story["summary"].strip(), "摘要为空时应回退到正文片段")
+        self.assertIn("Adeptus Custodes", story["summary"])
+
+
+class CnLevelTest(unittest.TestCase):
+    """T-10：中文社区槽只显示等级。"""
+
+    def test_levels(self):
+        self.assertEqual(_cn_level(84), "强推")
+        self.assertEqual(_cn_level(65), "推荐")
+        self.assertEqual(_cn_level(50), "值得一看")
+        self.assertEqual(_cn_level(None), "")
+
+
+class UselessHostsTest(unittest.TestCase):
+    """T-09：无效域名不再进抓取队列。"""
+
+    def test_imdb_and_merch_skipped(self):
+        for host in ("www.imdb.com", "imdb.com", "merch.warhammer.com"):
+            self.assertIn(host, USELESS_HOSTS, host)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -185,8 +185,9 @@ def build_push_text(
             age = float(cn.get("age_days") or 0)
             parts.append("")
             parts.append(f"⑤ 【中文社区】{_clip(cn.get('title_zh') or cn.get('canonical_title') or '', 30)}")
-            if cn.get("cn_score") is not None:
-                parts.append(f"   （社区分 {cn['cn_score']}，与上面几槽口径不同）")
+            level = _cn_level(cn.get("cn_score"))
+            if level:
+                parts.append(f"   （社区推荐：{level}）")
             if age >= 1:
                 parts.append(f"   （{age:.0f} 天前）")
             if level <= 1 and cn.get("why_matters"):
@@ -302,8 +303,8 @@ def build_push_html(
         parts.append(
             f'<b style="font-size:14px">⑤ 【中文社区】</b>'
             f'<b style="font-size:14px;color:#111">{esc(_clip(cn.get("title_zh") or cn.get("canonical_title") or "", 34))}</b><br>'
-            f'<span style="color:#999;font-size:12px">社区分 {cn.get("cn_score") or cn.get("importance_total", 0)}'
-            f'（与普通槽评分卡不同，不直接可比）</span>'
+            f'<span style="color:#999;font-size:12px">社区推荐：{_cn_level(cn.get("cn_score")) or "—"}'
+            f'（独立评分卡，不与其他槽比分数）</span>'
             f'{age_tag}'
         )
         if cn.get("why_matters"):
@@ -370,6 +371,19 @@ def build_push_message(
     if content_type == "html":
         return build_push_html(slots, date, report_url, max_bytes)
     return build_push_text(slots, date, report_url, max_bytes, allow_split=allow_split)
+
+
+def _cn_level(score: Any) -> str:
+    """中文社区槽只显示等级，不暴露 0-100 分数（与通用槽口径不同，比数字会误导）。"""
+    try:
+        value = float(score)
+    except (TypeError, ValueError):
+        return ""
+    if value >= 75:
+        return "强推"
+    if value >= 62:
+        return "推荐"
+    return "值得一看"
 
 
 def _dedupe_date_range(text: str) -> str:

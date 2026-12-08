@@ -176,14 +176,25 @@ def run_daily(
                                 or fetch_stats.get("requested") or 0)
                 # 变量名不能叫 failed：外层 failed 是「失败源列表」，会被 build_report 使用。
                 fetch_failed = int(fetch_stats.get("failed") or 0)
-                if attempted >= 10 and fetch_failed / attempted >= 0.5:
+                rate = fetch_failed / attempted if attempted else 0.0
+                stats["content_fail_rate"] = round(rate, 2)
+                if attempted >= 10 and rate >= 0.5:
                     msg = (f"正文抓取失败率过高：{fetch_failed}/{attempted} 失败"
                            f"（跳过 {fetch_stats.get('skipped', 0)}，"
                            f"Google News 还原 {fetch_stats.get('gnews_ok', 0)}"
                            f"/{fetch_stats.get('gnews', 0)}，"
                            f"缓存命中 {fetch_stats.get('cached', 0)}）")
-                    log.warning(msg)
-                    _write_alert(cfg, today, msg, category="内容")
+                    # 连续两天 >50% 才告警：单日波动很常见，每天都报会让人麻木
+                    prev_rate = _prev_content_fail_rate(db, run_id)
+                    if prev_rate is not None and prev_rate >= 0.5:
+                        log.warning(msg)
+                        _write_alert(cfg, today, msg, category="内容")
+                    else:
+                        log.warning(
+                            "%s；上一轮 %s，按「连续 2 天」规则本次只记录不告警",
+                            msg,
+                            f"{prev_rate:.0%}" if prev_rate is not None else "无数据",
+                        )
             rows = db.recent_raw_docs(analysis_hours)
             if cap:
                 rows = db.limit_title_only_docs(
@@ -572,6 +583,28 @@ def _record_source_stats(db: Any, cfg: Any, docs: list[dict[str, Any]], failed: 
         db.record_source_stats(_dt.now(_CST).date().isoformat(), per)
     except Exception as exc:  # noqa: BLE001
         log.warning("记录源产出统计失败：%s", exc)
+
+
+def _prev_content_fail_rate(db: Database, run_id: int) -> float | None:
+    """上一轮运行的正文抓取失败率（用于「连续 2 天」告警判定）。"""
+    try:
+        row = db.conn.execute(
+            "SELECT stats FROM runs WHERE id < ? ORDER BY id DESC LIMIT 1", (run_id,)
+        ).fetchone()
+    except Exception:  # noqa: BLE001
+        return None
+    if not row or not row["stats"]:
+        return None
+    try:
+        stats = json.loads(row["stats"])
+    except (ValueError, TypeError):
+        return None
+    cf = stats.get("content_fetch") or {}
+    attempted = cf.get("attempted") or cf.get("requested") or 0
+    failed = cf.get("failed") or 0
+    if not attempted:
+        return None
+    return failed / attempted
 
 
 def _write_alert(cfg: Config, today: str, reason: str, category: str = "运行") -> None:

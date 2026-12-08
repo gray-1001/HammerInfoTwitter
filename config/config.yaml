@@ -61,6 +61,7 @@ content:
   backfill_days: 7           # 只补最近多少天的文档
   backfill_min_body: 400     # 正文短于此才值得补
   backfill_reanalyze: true   # 补到正文后重新排队分析（会产生少量 LLM 成本）
+  retry_max_items: 10        # 浏览器段失败后最多重试多少篇（全量重试会多花 3-5 分钟）
   wait_ms: 2500          # 页面渲染等待，Cloudflare 站点会自动重试一次
   deadline_sec: 1800     # 正文抓取总时长预算（秒）；到点停手，避免任务被 1 小时硬杀
 
@@ -121,6 +122,9 @@ thresholds:
   aged_min_score: 35         # 48h 之外、一周之内的事件补位门槛（按原始分判定）
   # 二级补位还有一条展示分下限：原始分够、但衰减之后已经很低的事件不该推到读者面前。
   aged_min_shown: 30
+  # 陈旧补位：超过 5 天的条目，衰减后还要 ≥50 分才推（避免"已发售游戏的定档消息"上榜）
+  aged_old_days: 5
+  aged_old_min_shown: 50
   rumor_promote_below: 50    # 传闻补位的最低自身分数
   # 跨天去重：近 N 天推送过的标题，相似度超过阈值的候选直接排除
   recent_dedup_days: 3

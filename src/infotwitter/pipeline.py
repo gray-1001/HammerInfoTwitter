@@ -515,6 +515,15 @@ def _build_story(pairs: list[tuple[dict[str, Any], dict[str, Any] | None]]) -> d
     quote_zh = str(picked.get("quote_zh") or "")
     confidence = confidence_text(authenticity, len(distinct_sources), note, has_conflict)
 
+    summary = str(picked.get("summary") or "")
+    why_matters = str(picked.get("why_matters") or "")
+    if not summary.strip():
+        # 兜底：LLM 没给摘要时，用 feed 里的正文片段顶上，避免读者只看到标题
+        snippet = str(primary.get("body") or "").strip()
+        title_raw = str(primary.get("title") or "").strip()
+        if len(snippet) >= 30 and snippet != title_raw:
+            summary = snippet[:120].rstrip() + "…"
+
     return {
         "id": story_id_for(stable_title, published or first_seen),
         "canonical_title": primary.get("title") or stable_title,
@@ -531,8 +540,8 @@ def _build_story(pairs: list[tuple[dict[str, Any], dict[str, Any] | None]]) -> d
         "authenticity": authenticity,
         "authenticity_note": note,
         "confidence": confidence,
-        "summary": picked.get("summary", ""),
-        "why_matters": picked.get("why_matters", ""),
+        "summary": summary,
+        "why_matters": why_matters,
         "quote_en": picked.get("quote_en", ""),
         "quote_zh": quote_zh,
         "primary_url": primary_url,
@@ -736,6 +745,12 @@ def score_story(story: dict[str, Any], cfg: Config, interests: dict[str, float],
     s_act = float(story.get("actionability_raw", 1.0))
     # 时效看「新闻有多新」（发布时间）；推送窗口看「我们多晚才发现」（首次入库）
     s_fresh = freshness_score(story.get("published_at") or story.get("first_seen_at") or "", now)
+    # 时间异常：published_at 晚于首次入库（日期回填错位）时，freshness 不能拿满分
+    pub_dt = parse_dt(story.get("published_at"))
+    seen_dt = parse_dt(story.get("first_seen_at"))
+    time_anomaly = bool(pub_dt and seen_dt and (pub_dt - seen_dt).total_seconds() > 6 * 3600)
+    if time_anomaly:
+        s_fresh = min(s_fresh, 2.5)
     if story.get("time_source") == "fetch":
         # 只能取到抓取时间的源（浏览器列表页没有日期），不许拿满分时效
         s_fresh = min(s_fresh, 3.0)
@@ -761,6 +776,7 @@ def score_story(story: dict[str, Any], cfg: Config, interests: dict[str, float],
         "actionability": round(s_act, 2),
         "freshness": round(s_fresh, 2),
         "interest": round(s_int, 2),
+        "time_anomaly": time_anomaly,
         "raw": round(raw, 1),
         "category_weight": cat_w,
         "total": total,
@@ -1033,6 +1049,7 @@ def diversify(
     picked: list[dict[str, Any]] = []
     picked_ids: set[str] = set()
     tokens: list[set[str]] = []
+    titles: list[str] = []
 
     for item in items:
         if len(picked) >= k:
@@ -1043,7 +1060,14 @@ def diversify(
         title = item.get("title_zh") or item.get("canonical_title") or ""
         tok = token_set(title)
         duplicate = False
-        for prev in tokens:
+        # 中文标题：字符级相似度更可靠。12-08「十二月核心规则更新」与
+        # 「核心规则大改」词集重合不够，但字符级 0.58 明显是同一件事。
+        if any("\u4e00" <= ch <= "\u9fff" for ch in title):
+            for prev_title in titles:
+                if title_similarity(title, prev_title) >= 0.55:
+                    duplicate = True
+                    break
+        for prev in ([] if duplicate else tokens):
             shared = tok & prev
             if not shared:
                 continue
@@ -1062,6 +1086,7 @@ def diversify(
         picked.append(item)
         picked_ids.add(item["id"])
         tokens.append(tok)
+        titles.append(title)
 
     # 不为了凑满 k 条把刚判为近重复的条目塞回来：设计 §8.4 明确「如实少推」，
     # 宁可这条日报只有 3 条，也不让同一件事占两个槽位（核查报告 BUG-27）
@@ -1096,6 +1121,9 @@ def select_slots(
     aged_min = float(thresholds.get("aged_min_score", 50)) * threshold_scale
     # 二级补位的展示分下限：原始分够、但衰减之后已经没有推送价值的事件要被挡住（N-05）
     aged_min_shown = float(thresholds.get("aged_min_shown", 40)) * threshold_scale
+    # 陈旧补位：超过 aged_old_days 的条目要求更高的衰减后分数，避免"已发售游戏的定档消息"上榜
+    aged_old_days = float(thresholds.get("aged_old_days", 5) or 5)
+    aged_old_min = float(thresholds.get("aged_old_min_shown", 50) or 50) * threshold_scale
     # 跨天去重：近 N 天推过的标题，相似度超阈值就不再选（解决"同一件事两个 story_id"）
     dedup_days = int(thresholds.get("recent_dedup_days", 3) or 0)
     dedup_sim = float(thresholds.get("recent_dedup_similarity", 0.6) or 0.6)
@@ -1287,6 +1315,8 @@ def select_slots(
             decayed = round(score * (DECAY_PER_DAY ** age_days), 1)
             # 原始分过线还不够：衰减后太低就等于把旧闻硬塞给读者
             if decayed < aged_min_shown:
+                continue
+            if age_days > aged_old_days and decayed < aged_old_min:
                 continue
             aged_candidates.append(
                 (decayed, {**item, "_slot_reason": "aged", "_decayed": decayed})

@@ -73,6 +73,11 @@ USELESS_HOSTS = frozenset({
     "www.reddit.com",
     "reddit.com",
     "old.reddit.com",
+    # 2026-12-08：与战锤新闻无关、或长期拒绝抓取的站点（每天 3-6 次失败）
+    "imdb.com",
+    "www.imdb.com",
+    "merch.warhammer.com",
+    "merch-eur.warhammer.com",
 })
 
 _DATE_PUBLISHED_RE = re.compile(r'"datePublished"\s*:\s*"([^"]+)"')
@@ -314,7 +319,10 @@ def fetch_fulltext(
 
                 # 第一次没抓到的再试一轮：站点限流、慢加载、偶发反爬造成的失败，
                 # 隔几秒重试往往能成（11-30 浏览器段 20 篇只成 4 篇）。
+                retry_cap = 10 if cfg is None else int(cfg.get("content.retry_max_items", 10) or 0)
                 retried = [it for it in need_browser if it["url"] not in results]
+                if retry_cap:
+                    retried = retried[:retry_cap]
                 if retried and not (deadline_sec and time.time() - t0 > deadline_sec):
                     log.info("浏览器段重试 %d 篇", len(retried))
                     page.wait_for_timeout(retry_wait_ms)
@@ -406,6 +414,10 @@ def _fetch_one(
         try:
             page.goto(url, wait_until="domcontentloaded", timeout=40000)
             page.wait_for_timeout(wait_ms)
+            final_url = str(getattr(page, "url", "") or "")
+            if final_url.startswith("chrome-error") or "chromewebdata" in final_url:
+                log.debug("浏览器错误页，放弃 %s", url[:60])
+                return ""
             html = page.content()
             if dates is not None:
                 published = extract_date_published(html)
