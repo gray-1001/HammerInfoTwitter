@@ -1395,6 +1395,28 @@ def select_slots(
     # 选完后再按破平键统一重排，保证「第 N 条的分数不低于第 N+1 条」这个契约不被破坏
     picked_general.sort(key=tie_break_key)
 
+    # 评级：当日名次 + 分数下限。
+    # 只按绝对分会整天同色（实测某天 4 条全在 47-54，全是 C）；
+    # 只按百分位又会因为分差太小被压缩（4 条差 7 分 → 全 B）。
+    # 这里用「名次」保证区分度，用「分数下限」防止弱日通胀：
+    #   A = 今日头条（≥52 分），B = 次条（≥47 分），C = 补充，D = 凑数
+    def _assign_grades(items: list[dict[str, Any]]) -> None:
+        ranked = sorted(items, key=lambda x: float(x.get("importance_total") or 0),
+                        reverse=True)
+        for i, item in enumerate(ranked):
+            score = float(item.get("importance_total") or 0)
+            if i == 0:
+                grade = "A" if score >= 52 else "B"
+            elif i == 1:
+                grade = "B" if score >= 47 else "C"
+            elif score >= 55:
+                grade = "B"
+            elif score >= 45:
+                grade = "C"
+            else:
+                grade = "D"
+            item["_grade"] = grade
+
     # 槽 6 也要受游戏配额约束：12-01 中文槽推的是一条 PSP 游戏汉化，
     # 加上通用槽两条，当天实际 3 条游戏内容（S-05）。
     # 首选被挡时先找次选（非游戏），实在没有才空着。
@@ -1404,6 +1426,8 @@ def select_slots(
             log.info("槽 6 首选属于电子游戏且已达每日配额，%s",
                      "改用次选" if alt is not None else "本次跳过")
             cn_slot = alt
+
+    _assign_grades(picked_general)
 
     return {
         "mode": mode,

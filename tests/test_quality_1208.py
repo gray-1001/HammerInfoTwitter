@@ -116,3 +116,26 @@ class UselessHostsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class RelativeGradeTest(unittest.TestCase):
+    """评级按当日候选池相对排序，弱日不出现 A/B 通胀。"""
+
+    def setUp(self) -> None:
+        self.cfg = load_config()
+
+    def test_grades_differ_within_day(self):
+        stories = [
+            _story("s1", "Top story of the day", score=68),
+            _story("s2", "Second story", score=58),
+            _story("s3", "Third story", score=52),
+            _story("s4", "Fourth story", score=47),
+        ] + [_story(f"p{i}", f"Pool story {i}", score=45 - i) for i in range(8)]
+        slots = select_slots(stories, self.cfg, set(), [], recent_titles=[])
+        grades = [s.get("_grade") for s in slots["general"]]
+        self.assertGreaterEqual(len({g for g in grades if g}), 2, f"同一天评级应有区分：{grades}")
+
+    def test_weak_day_has_no_a(self):
+        stories = [_story(f"w{i}", f"Weak story {i}", score=50 - i) for i in range(8)]
+        slots = select_slots(stories, self.cfg, set(), [], recent_titles=[])
+        grades = [s.get("_grade") for s in slots["general"]]
+        self.assertNotIn("A", grades, f"最高 50 分不该出现 A：{grades}")

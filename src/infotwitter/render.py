@@ -85,6 +85,14 @@ def _grade(score: Any) -> str:
     return "D"
 
 
+def _grade_of(item: dict[str, Any]) -> str:
+    """优先用选槽阶段算好的当日相对评级，没有就按分数兜底。"""
+    grade = str(item.get("_grade") or "").upper()
+    if grade in ("A", "B", "C", "D"):
+        return grade
+    return _grade(item.get("_decayed") or item.get("importance_total") or 0)
+
+
 def _emoji(item: dict[str, Any]) -> str:
     """按事件类型选提示 emoji；传闻单独用警示符号。"""
     if item.get("_slot_reason") == "rumor":
@@ -178,7 +186,7 @@ def _item_block(index: int, item: dict[str, Any], level: int, summary_limit: int
         lines.append(f"   {_emoji(item)} {_clip(item['why_matters'], 40)}")
     if level <= 1 and item.get("summary"):
         lines.append(f"   {_clip(_dedupe_date_range(item['summary']), summary_limit)}")
-    tag = f"   {_grade(_shown_score(item))} · {event_label(item.get('event_type'))}"
+    tag = f"   {_grade_of(item)} · {event_label(item.get('event_type'))}"
     # 只在需要提醒读者时标注；cn_fill 等内部补位原因不暴露给用户
     label = SLOT_REASON_LABEL.get(item.get("_slot_reason") or "")
     if label and level <= 2:
@@ -303,8 +311,7 @@ def build_push_html(
     for i, item in enumerate(general):
         mark = CIRCLED[i] if i < len(CIRCLED) else f"{i + 1}."
         title = esc(_clip(item.get("title_zh") or item.get("canonical_title") or "", 40))
-        score = _shown_score(item)
-        grade = _grade(score)
+        grade = _grade_of(item)
         grade_color = GRADE_COLORS.get(grade, "#888")
         summary = esc(_clip(item.get("summary") or "", summary_limit))
         why = esc(_clip(item.get("why_matters") or "", 60))
@@ -478,7 +485,7 @@ def build_report(
 
         # 展示分：二级补位用的是衰减后的分数，报告页必须和推送显示同一个数（N-03）
         item["shown_score"] = _shown_score(item)
-        item["grade"] = _grade(item["shown_score"])
+        item["grade"] = _grade_of(item)
         item["event_label"] = event_label(item.get("event_type"))
         item["publish_note"] = _publish_note(item, date)
         item["why_emoji"] = _emoji(item)
