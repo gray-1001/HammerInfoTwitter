@@ -1392,6 +1392,40 @@ def select_slots(
         ranked = ranked + [{**s, "_slot_reason": "qualified"} for s in extras[:general_slots]]
 
     picked_general = diversify(ranked, k=general_slots)
+
+    # 保底槽：模型新品 / 非 40K。只在前 4 槽已被别的内容占满、
+    # 而池子里有更值得看的该类内容时替换掉最弱的一条（不降级才替换）。
+    def _enforce(pred, reason: str) -> None:
+        if len(picked_general) < general_slots:
+            return
+        if any(pred(x) for x in picked_general):
+            return
+        scored: list[tuple[float, dict[str, Any]]] = []
+        for s in fresh + aged:
+            if not pred(s) or s.get("authenticity") == "L3":
+                continue
+            ref = parse_dt(s.get("first_seen_at"))
+            age = max(0.0, (now - ref).total_seconds() / 86400) if ref else 0.0
+            decayed = round((s.get("importance_total") or 0) * (DECAY_PER_DAY ** age), 1)
+            scored.append((decayed, s))
+        scored.sort(key=lambda x: x[0], reverse=True)
+        if not scored:
+            return
+        best_score, best = scored[0]
+        if best_score < secondary_th:
+            return
+        worst_idx = min(range(len(picked_general)),
+                        key=lambda i: picked_general[i].get("importance_total") or 0)
+        worst = picked_general[worst_idx]
+        if best_score <= (worst.get("importance_total") or 0):
+            return
+        picked_general[worst_idx] = {**best, "_slot_reason": reason, "_decayed": best_score}
+
+    if int(cfg.get("slots.mini_slot", 0) or 0) > 0:
+        _enforce(lambda s: s.get("event_type") == "mini", "mini_slot")
+    if int(cfg.get("slots.other_system_slot", 0) or 0) > 0:
+        _enforce(lambda s: s.get("category") in {"aos", "tow", "30k"}, "system_slot")
+
     # 选完后再按破平键统一重排，保证「第 N 条的分数不低于第 N+1 条」这个契约不被破坏
     picked_general.sort(key=tie_break_key)
 

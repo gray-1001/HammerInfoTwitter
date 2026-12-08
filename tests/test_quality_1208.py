@@ -21,11 +21,12 @@ from infotwitter.render import _cn_level  # noqa: E402
 
 
 def _story(sid: str, title: str, *, title_zh: str = "", score: float = 50.0,
-           event_type: str = "rules", hours_ago: int = 2) -> dict:
+           event_type: str = "rules", hours_ago: int = 2,
+           category: str = "40k") -> dict:
     now = datetime.now(CST)
     return {
         "id": sid, "canonical_title": title, "title_zh": title_zh,
-        "event_type": event_type, "category": "40k", "impact_scope": "global",
+        "event_type": event_type, "category": category, "impact_scope": "global",
         "authenticity": "L1",
         "first_seen_at": (now - timedelta(hours=hours_ago)).isoformat(),
         "published_at": (now - timedelta(hours=hours_ago + 1)).isoformat(),
@@ -139,3 +140,46 @@ class RelativeGradeTest(unittest.TestCase):
         slots = select_slots(stories, self.cfg, set(), [], recent_titles=[])
         grades = [s.get("_grade") for s in slots["general"]]
         self.assertNotIn("A", grades, f"最高 50 分不该出现 A：{grades}")
+
+class GuaranteedSlotTest(unittest.TestCase):
+    """mini / 非 40K 的保底槽：分高就该顶掉最弱的一条。"""
+
+    def setUp(self) -> None:
+        self.cfg = load_config()
+
+    def _four(self, prefix: str = "r"):
+        titles = ["Ork boys get new rules", "Eldar tanks preview",
+                  "Tau drones update", "Necron overlord lore"]
+        return [
+            _story(f"{prefix}{i}", titles[i], score=60 - i,
+                   event_type="rules")
+            for i in range(4)
+        ]
+
+    def test_mini_replaces_weakest(self):
+        stories = self._four() + [
+            _story("mini1", "New Space Marine squad revealed", score=62,
+                   event_type="mini"),
+        ]
+        slots = select_slots(stories, self.cfg, set(), [], recent_titles=[])
+        ids = [s["id"] for s in slots["general"]]
+        self.assertEqual(len(ids), 4)
+        self.assertIn("mini1", ids, f"模型新品应占一席：{ids}")
+        self.assertNotIn("r3", ids, f"应被顶掉最弱的一条：{ids}")
+
+    def test_non_40k_gets_slot(self):
+        stories = self._four() + [
+            _story("aos1", "Seraphon new models", score=61,
+                   event_type="mini", category="aos"),
+        ]
+        slots = select_slots(stories, self.cfg, set(), [], recent_titles=[])
+        ids = [s["id"] for s in slots["general"]]
+        self.assertIn("aos1", ids, f"AoS 应占一席：{ids}")
+
+    def test_no_downgrade_when_candidate_weaker(self):
+        stories = self._four() + [
+            _story("mini2", "Weak model post", score=30, event_type="mini"),
+        ]
+        slots = select_slots(stories, self.cfg, set(), [], recent_titles=[])
+        ids = [s["id"] for s in slots["general"]]
+        self.assertNotIn("mini2", ids, f"低于次条阈值不该顶掉别人：{ids}")

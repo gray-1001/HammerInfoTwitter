@@ -155,6 +155,10 @@ push:
 slots:
   general: 4
   cn_community: 1
+  # 模型新品 / 非 40K 的保底槽（0=不保底）。实测 30 天 179 条模型新闻只推了 3 条，
+  # 因为 mini 只在前 4 槽填不满时才补位；AoS/ToW/30K 也被 40K 挤掉。
+  mini_slot: 1
+  other_system_slot: 1
   # 电子游戏类新闻每天最多占几个通用槽（0=不限）。
   # 实测 9 天 40 条推送里 game 占 52.5%，把模型/规则类挤没了；这里加硬配额。
   max_game: 2
