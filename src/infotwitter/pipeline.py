@@ -1441,7 +1441,16 @@ def select_slots(
         ]
         hist.sort(key=lambda s: s.get("importance_total") or 0, reverse=True)
         if hist:
-            item = {**hist[0], "_slot_reason": "mini_old"}
+            # 老模型按衰减分参与排序（只是不能被挤出日报，排序要沉下去）
+            best_raw = hist[0]
+            ref = parse_dt(best_raw.get("first_seen_at"))
+            age = max(0.0, (now - ref).total_seconds() / 86400) if ref else 0.0
+            item = {
+                **best_raw,
+                "_slot_reason": "mini_old",
+                "_decayed": round((best_raw.get("importance_total") or 0)
+                                  * (DECAY_PER_DAY ** age), 1),
+            }
             if len(picked_general) >= general_slots:
                 worst = min(range(len(picked_general)),
                             key=lambda i: picked_general[i].get("importance_total") or 0)
@@ -1459,10 +1468,9 @@ def select_slots(
     # 这里用「名次」保证区分度，用「分数下限」防止弱日通胀：
     #   A = 今日头条（≥52 分），B = 次条（≥47 分），C = 补充，D = 凑数
     def _assign_grades(items: list[dict[str, Any]]) -> None:
-        ranked = sorted(items, key=lambda x: float(x.get("importance_total") or 0),
-                        reverse=True)
+        ranked = sorted(items, key=_rank_score, reverse=True)
         for i, item in enumerate(ranked):
-            score = float(item.get("importance_total") or 0)
+            score = _rank_score(item)
             if i == 0:
                 grade = "A" if score >= 52 else "B"
             elif i == 1:

@@ -250,3 +250,15 @@ class MiniNotAlwaysTopTest(unittest.TestCase):
                              mini_history=history)
         ids = [s["id"] for s in slots["general"]]
         self.assertEqual(ids[0], "big_mini", f"最高分模型应排第一：{ids}")
+
+    def test_old_high_score_mini_sinks(self):
+        titles = ["Ork rules", "Eldar preview", "Tau update", "Necron lore"]
+        stories = [_story(f"r{i}", titles[i], score=60 - i, event_type="rules")
+                   for i in range(4)]
+        history = [_story("old_high", "Old but high", score=70,
+                          event_type="mini", hours_ago=240)]
+        slots = select_slots(stories, self.cfg, set(), [], recent_titles=[],
+                             mini_history=history)
+        ids = [s["id"] for s in slots["general"]]
+        self.assertIn("old_high", ids)
+        self.assertEqual(ids[-1], "old_high", f"老模型按衰减分应排最后：{ids}")
